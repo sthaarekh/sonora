@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Downloader</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f4f9;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 450px;
+        }
+        h2 { text-align: center; color: #333; }
+        input[type="text"], select, button {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #ff0000;
+            color: white;
+            border: none;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        button:hover { background-color: #cc0000; }
+        .status { text-align: center; margin-top: 10px; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>YouTube Downloader</h2>
+        <form action="/download" method="POST" id="dl-form">
+            <input type="text" name="url" placeholder="Paste YouTube URL here" required>
+            <select name="type">
+                <option value="video">Video (1080p MP4)</option>
+                <option value="audio">Audio (MP3)</option>
+            </select>
+            <button type="submit" id="btn">Download</button>
+        </form>
+        <div class="status" id="status"></div>
+    </div>
+
+    <script>
+        document.getElementById('dl-form').onsubmit = function() {
+            document.getElementById('btn').disabled = true;
+            document.getElementById('status').innerText = 'Processing & Downloading... Please wait.';
+            setTimeout(() => {
+                document.getElementById('btn').disabled = false;
+                document.getElementById('status').innerText = '';
+            }, 10000);
+        };
+    </script>
+</body>
+</html>
