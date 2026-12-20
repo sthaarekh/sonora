@@ -111,7 +111,7 @@ export async function processMedia(
       )
         Object.assign(j, { [k.toLowerCase()]: val.slice(0, 180) });
     const art = streams.findIndex((s) => s.disposition.attached_pic);
-    if (v || art >= 0) {
+    if (!j.cover && (v || art >= 0)) {
       await run(
         [
           "-i",
@@ -144,7 +144,9 @@ export async function processMedia(
     art = j.cover && !["webm", "aac"].includes(f);
   if (art) await pipeline(await read(j.id + "jpg"), createWriteStream(img));
   const args = ["-i", src, ...(art ? ["-i", img] : []), "-map_metadata", "-1"];
-  if (video)
+  if (video && j.youtube && f === "mp4")
+    args.push("-map", "0:V:0", "-c:v:0", "copy");
+  else if (video)
     args.push(
       "-map",
       "0:V:0",

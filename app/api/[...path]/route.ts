@@ -58,7 +58,7 @@ async function handler(
         ).catch(() => null);
         return json({ url, ...(res?.ok ? await res.json() : {}) });
       }
-      if (["upload", "direct"].includes(action)) {
+      if (["upload", "direct", "youtube-download"].includes(action)) {
         await limit("upload", 16);
         if (
           (await db.entry.count({ where: { key: { startsWith: "job:" } } })) >=
@@ -121,10 +121,18 @@ async function handler(
           cover: false,
           added: 0,
         };
-        await write(
-          key + "src",
-          Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
-        );
+        if (action === "youtube-download") {
+          job.youtube = z
+            .string()
+            .regex(/^[\w-]{11}$/)
+            .parse(id);
+          job.format = z.enum(["mp3", "mp4"]).parse((await r.json()).format);
+          job.title = "YouTube " + id;
+        } else
+          await write(
+            key + "src",
+            Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
+          );
         await put("job:" + key, job, 3600);
         return json(job);
       }

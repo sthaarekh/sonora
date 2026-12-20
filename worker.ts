@@ -1,3 +1,4 @@
+import { fetchVideo } from "./lib/youtube";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { db, get, put, remove, drop } from "./lib/store";
@@ -53,6 +54,14 @@ async function tick() {
     }
   }, 700);
   try {
+    if (j.youtube && j.state === "inspect") {
+      await fetchVideo(j, dir, ctrl.signal);
+      await processMedia(j, dir, ctrl.signal, () => {});
+      if (!j.audio || (j.format === "mp4" && !j.height))
+        throw Error("Missing streams");
+      j.state = "convert";
+      await rm(dir + "/source", { force: true });
+    }
     await processMedia(
       j,
       dir,
@@ -61,8 +70,9 @@ async function tick() {
     );
   } catch (e) {
     console.error(e);
-    j.error =
-      j.state === "inspect"
+    j.error = j.youtube
+      ? "Could not download this video. Choose a public, non-live video under 4 hours and 512 MB, or upload an authorized file."
+      : j.state === "inspect"
         ? "Unsupported file. Choose a playable original under four hours."
         : "Export failed. Try a smaller size or another format.";
     j.state = "failed";

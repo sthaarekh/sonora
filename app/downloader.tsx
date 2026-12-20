@@ -15,6 +15,7 @@ import {
 import { api, Upload } from "./common";
 import { Job, formats, heights, clock } from "../lib/types";
 type Video = {
+  id: string;
   url: string;
   title?: string;
   author_name?: string;
@@ -98,7 +99,9 @@ export default function Downloader({
           ? "Processing · " + j.progress + "%"
           : j.hash
             ? "Converting…"
-            : "Reading media…",
+            : j.youtube
+              ? "Downloading " + j.format.toUpperCase() + "…"
+              : "Reading media…",
       );
       await new Promise((r) => setTimeout(r, 850));
       j = await api("status/" + j.id, undefined, s);
@@ -116,13 +119,13 @@ export default function Downloader({
     }
     set(j.height && j.state === "ready" ? { ...j, format: "mp4" } : j);
   }
-  function source(file?: File, direct?: string) {
+  function source(file?: File) {
     run(file ? "Uploading…" : "Checking link…", async (s) => {
       let name = file?.name;
       if (!file) {
         let u: URL;
         try {
-          u = new URL((direct ?? url).trim());
+          u = new URL(url.trim());
         } catch {
           throw Error("Paste a complete YouTube or direct media URL.");
         }
@@ -134,11 +137,7 @@ export default function Downloader({
               : u.searchParams.get("v") || u.pathname.split("/")[2];
           if (!/^[\w-]{11}$/.test(id || ""))
             throw Error("Choose a link to one YouTube video.");
-          if (direct)
-            throw Error(
-              "Use the creator’s direct file link, not another watch link.",
-            );
-          video(await api("youtube/" + id, {}, s));
+          video({ ...(await api<Video>("youtube/" + id, {}, s)), id });
           return;
         }
         name = u.pathname.split("/").pop();
@@ -148,7 +147,7 @@ export default function Downloader({
           (file ? "upload" : "direct") +
             "?name=" +
             encodeURIComponent(name || "Original"),
-          file || { url: direct ?? url },
+          file || { url },
           s,
         ),
         s,
@@ -178,7 +177,7 @@ export default function Downloader({
           <>
             <Wave />
             <h1>Download audio and video.</h1>
-            <p>Paste a supported file link or upload your original.</p>
+            <p>Paste a YouTube link or upload your original.</p>
             <form
               className="bar"
               onSubmit={(e) => {
@@ -189,7 +188,7 @@ export default function Downloader({
               <Link2 />
               <input
                 aria-label="Media URL"
-                placeholder="Paste a media link"
+                placeholder="Paste a YouTube or media link"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 required
@@ -257,48 +256,45 @@ export default function Downloader({
                 )}
                 <h2>{yt.title}</h2>
                 <p>{yt.author_name}</p>
-                <p>
-                  For offline playback, open YouTube and choose Download if
-                  available with your Premium account. The video stays in
-                  YouTube.
-                </p>
+                <div className="row">
+                  {(["mp3", "mp4"] as const).map((format) => (
+                    <button
+                      key={format}
+                      disabled={!!busy}
+                      className="primary grow"
+                      onClick={() =>
+                        run(
+                          "Preparing " + format.toUpperCase() + "…",
+                          async (s) =>
+                            poll(
+                              await api<Job>(
+                                "youtube-download/" + yt.id,
+                                { format },
+                                s,
+                              ),
+                              s,
+                            ),
+                        )
+                      }
+                    >
+                      <Download />
+                      Download {format.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  Public videos up to 4 hours and 512 MB. Only download media
+                  you have permission to save.
+                </small>
                 <a
-                  className="primary"
+                  className="studio mt-4"
                   href={yt.url}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <Play />
-                  Open on YouTube
+                  Watch on YouTube
                 </a>
-                <h2 className="mt-6">Save an MP3 or MP4</h2>
-                <p>
-                  A YouTube watch link doesn’t provide a downloadable file. If
-                  the creator offers a separate download, paste their authorized
-                  file link from a supported host or upload the file.
-                </p>
-                <form
-                  className="grid gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    source(
-                      undefined,
-                      String(new FormData(e.currentTarget).get("file")),
-                    );
-                  }}
-                >
-                  <input
-                    name="file"
-                    type="url"
-                    required
-                    aria-label="Creator’s direct file link"
-                    placeholder="https://example.com/song.mp3"
-                  />
-                  <button className="studio" disabled={!!busy}>
-                    <Download />
-                    Get download options
-                  </button>
-                </form>
                 {!busy && (
                   <Upload onFile={source}>
                     <UploadCloud />

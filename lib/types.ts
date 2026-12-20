@@ -28,7 +28,7 @@ export type Job = Track & {
   original?: string;
   sourceExt?: string;
   error?: string;
-  source?: string;
+  youtube?: string;
 };
 export type Library = {
   tracks: Track[];
