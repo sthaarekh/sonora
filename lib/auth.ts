@@ -46,7 +46,8 @@ export async function login(r: NextRequest, logout: boolean) {
   result.cookies.set("sonora", id, {
     httpOnly: true,
     sameSite: "strict",
-    secure: process.env.APP_ORIGIN?.startsWith("https:"),
+    secure:
+      !!process.env.VERCEL || process.env.APP_ORIGIN?.startsWith("https:"),
     path: "/",
     maxAge: remember ? ttl : undefined,
   });

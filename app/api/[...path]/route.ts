@@ -1,3 +1,6 @@
+import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
+import { enqueue, cleanup } from "../../../lib/cloud";
+export const maxDuration = 300;
 import { NextRequest, NextResponse } from "next/server";
 import { Readable } from "node:stream";
 import { get, put, write, db } from "../../../lib/store";
@@ -27,6 +30,14 @@ async function handler(
     const [action, id, part] = (await params).path;
     const post = r.method === "POST",
       length = Number(r.headers.get("content-length"));
+    if (
+      action === "cleanup" &&
+      process.env.CRON_SECRET &&
+      r.headers.get("authorization") === "Bearer " + process.env.CRON_SECRET
+    ) {
+      await cleanup();
+      return json({ ok: true });
+    }
     if (post) {
       if (
         r.headers.get("origin") !== (process.env.APP_ORIGIN || r.nextUrl.origin)
@@ -58,11 +69,31 @@ async function handler(
         ).catch(() => null);
         return json({ url, ...(res?.ok ? await res.json() : {}) });
       }
-      if (["upload", "direct", "youtube-download"].includes(action)) {
+      if (action === "upload-ticket") {
+        if (!process.env.BLOB_READ_WRITE_TOKEN) return json(null);
+        await limit("tickets", 10);
+        const key = token();
+        await put("ticket:" + key, {}, 3600);
+        return json({
+          key,
+          credential: await generateClientTokenFromReadWriteToken({
+            pathname: key + "src",
+            maximumSizeInBytes: 536870912,
+            ttlDays: 1,
+            validUntil: Date.now() + 3600000,
+            addRandomSuffix: false,
+            allowOverwrite: false,
+          }),
+        });
+      }
+      if (
+        ["upload", "direct", "youtube-download", "uploaded"].includes(action)
+      ) {
         await limit("upload", 16);
         if (
-          (await db.entry.count({ where: { key: { startsWith: "job:" } } })) >=
-          60
+          (await db.entry.count({
+            where: { key: { startsWith: "job:" }, expires: { gt: new Date() } },
+          })) >= 60
         )
           fail("Conversion storage busy. Try again later.", 429);
         let body: ReadableStream | null = r.body;
@@ -91,7 +122,13 @@ async function handler(
           body = res.body;
         }
         if (!body) fail("Choose a file.");
-        const key = token();
+        const key =
+          action === "uploaded"
+            ? z
+                .string()
+                .regex(/^[a-f0-9]{48}$/)
+                .parse(id)
+            : token();
         const job: Job = {
           id: key,
           sourceExt:
@@ -121,7 +158,12 @@ async function handler(
           cover: false,
           added: 0,
         };
-        if (action === "youtube-download") {
+        if (action === "uploaded") {
+          const ticket = await db.entry.deleteMany({
+            where: { key: "ticket:" + key, expires: { gt: new Date() } },
+          });
+          if (!ticket.count) fail("Upload expired. Choose your file again.");
+        } else if (action === "youtube-download") {
           job.youtube = z
             .string()
             .regex(/^[\w-]{11}$/)
@@ -133,7 +175,7 @@ async function handler(
             key + "src",
             Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
           );
-        await put("job:" + key, job, 3600);
+        await enqueue(job);
         return json(job);
       }
     }
@@ -163,6 +205,17 @@ async function handler(
             true,
           );
         }
+        if (
+          action === "status" &&
+          process.env.VERCEL &&
+          j.state === "working" &&
+          Number((j as Job & { lease: number }).lease) < Date.now()
+        )
+          return json({
+            ...j,
+            state: "failed",
+            error: "The processing time limit was reached.",
+          });
         if (action === "status")
           return json(
             j.state === "done"
@@ -214,7 +267,7 @@ async function handler(
           });
           if (video) j.height = height;
         } else fail("Invalid operation");
-        await put(key, j, 3600);
+        await enqueue(j);
         return json(j);
       }
       fail("Unavailable", 404);

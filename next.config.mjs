@@ -1,8 +1,23 @@
 export default {
+  outputFileTracingIncludes: {
+    "/api/**/*": [
+      "./lib/media.ts",
+      "./lib/youtube.ts",
+      "./scripts/sandbox*",
+      "./scripts/download_video.py",
+    ],
+  },
+  outputFileTracingExcludes: {
+    "/api/**/*": [
+      "./node_modules/ffmpeg-static/**",
+      "./node_modules/@ffprobe-installer/**",
+    ],
+  },
   devIndicators: false,
   poweredByHeader: false,
   serverExternalPackages: [
     "@node-rs/argon2",
+    "@vercel/sandbox",
     "@prisma/client",
     "@prisma/adapter-pg",
     "@aws-sdk/client-s3",

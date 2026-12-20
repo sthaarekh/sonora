@@ -7,3 +7,4 @@ node_modules
 next-env.d.ts
 .DS_Store
 /Seti Khola - Preezol Nepali.mp4
+.vercel

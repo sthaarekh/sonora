@@ -1,3 +1,5 @@
+import * as blob from "@vercel/blob";
+const cloud = !!process.env.BLOB_READ_WRITE_TOKEN;
 import { PrismaClient, Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import {
@@ -13,7 +15,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-const root = process.env.DATA_DIR || ".data/files";
+const root = process.env.DATA_DIR || (cloud ? "/tmp/sonora" : ".data/files");
 const globalDb = globalThis as typeof globalThis & { db?: PrismaClient };
 export const db = (globalDb.db ??= new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 4 }),
@@ -42,6 +44,18 @@ const s3 = Bucket
     })
   : null;
 export async function read(Key: string, start?: number, end?: number) {
+  if (cloud) {
+    const result = await blob.get(Key, {
+      access: "private",
+      useCache: false,
+      headers:
+        start === undefined ? {} : { range: "bytes=" + start + "-" + end },
+    });
+    if (!result?.stream) throw Error("File not found");
+    return Readable.fromWeb(
+      result.stream as Parameters<typeof Readable.fromWeb>[0],
+    );
+  }
   if (!s3) return createReadStream(join(root, Key), { start, end });
   return (
     await s3.send(
@@ -54,11 +68,13 @@ export async function read(Key: string, start?: number, end?: number) {
   ).Body as Readable;
 }
 export async function size(Key: string) {
+  if (cloud) return (await blob.head(Key)).size;
   return s3
     ? (await s3.send(new HeadObjectCommand({ Bucket, Key }))).ContentLength!
     : (await stat(join(root, Key))).size;
 }
 export async function remove(Key: string) {
+  if (cloud) return blob.del(Key);
   if (s3) await s3.send(new DeleteObjectCommand({ Bucket, Key }));
   else await rm(join(root, Key), { force: true });
 }
@@ -78,7 +94,15 @@ export async function write(Key: string, input: Readable, max = 536870912) {
       createWriteStream(tmp),
     );
     if (!length) throw Error("Empty");
-    if (s3)
+    if (cloud)
+      await blob.put(Key, createReadStream(tmp), {
+        access: "private",
+        allowOverwrite: true,
+        addRandomSuffix: false,
+        multipart: length > 5 * 1024 * 1024,
+        contentType: "application/octet-stream",
+      });
+    else if (s3)
       await s3.send(
         new PutObjectCommand({
           Bucket,
