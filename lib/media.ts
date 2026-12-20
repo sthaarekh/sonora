@@ -144,9 +144,9 @@ export async function processMedia(
     args.push(
       "-map",
       "0:V:0",
-      "-vf",
+      "-filter:v:0",
       "scale=-2:" + j.height + ",format=yuv420p",
-      "-c:v",
+      "-c:v:0",
       f === "webm" ? "libvpx-vp9" : "libx264",
       "-threads",
       "2",

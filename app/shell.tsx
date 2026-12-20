@@ -13,6 +13,7 @@ import {
 import { api, Mark } from "./common";
 import { Library } from "../lib/types";
 import Downloader from "./downloader";
+import Collection from "./collection";
 import { MotionConfig } from "motion/react";
 export default function Shell() {
   const library = usePathname() === "/library";
@@ -131,6 +132,14 @@ export default function Shell() {
             <p role="alert">{error}</p>
           </form>
         </main>
+      )}
+      {data && (
+        <Collection
+          visible={library}
+          data={data}
+          change={change}
+          lock={() => update(undefined)}
+        />
       )}
     </MotionConfig>
   );
