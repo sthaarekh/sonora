@@ -1,9 +1,10 @@
 import "./style.css";
 import "@fontsource-variable/inter";
+import { site } from "../lib/site";
 import Shell from "./shell";
 export const metadata = {
+  metadataBase: new URL(site),
   title: "Sonora",
-  description: "Convert your originals and listen privately.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.png", apple: "/apple.png" },
   appleWebApp: { capable: true, title: "Sonora" },

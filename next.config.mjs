@@ -24,6 +24,10 @@ export default {
   ],
   async headers() {
     return [
+      ...["/api/:path*", "/library", "/offline.html"].map((source) => ({
+        source,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, nosnippet" }],
+      })),
       {
         source: "/:path*",
         headers: [

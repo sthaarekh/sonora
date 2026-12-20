@@ -19,42 +19,6 @@ type Video = {
   author_name?: string;
   thumbnail_url?: string;
 };
-function Wave() {
-  return (
-    <svg className="wave" viewBox="0 0 560 150" aria-hidden>
-      <defs>
-        <linearGradient id="coral">
-          <stop stopColor="#ff6c97" stopOpacity="0" />
-          <stop offset=".25" stopColor="#ff3e84" />
-          <stop offset=".5" stopColor="#fa1646" />
-          <stop offset=".76" stopColor="#ff6334" />
-          <stop offset="1" stopColor="#ff8342" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {Array.from({ length: 40 }, (_, i) => {
-        const t = i / 39;
-        return (
-          <path
-            key={i}
-            d={Array.from({ length: 281 }, (_, k) => {
-              const x = (k - 140) / 140,
-                y =
-                  Math.exp(-5 * x * x) *
-                  (48 * Math.sin(10 * x + 3 * t - 1.4) +
-                    21 * Math.sin(16 * x - 2 * t + 1.3) +
-                    15 * (2 * t - 1));
-              return (k ? "L" : "M") + k * 2 + " " + (75 - y).toFixed(2);
-            }).join("")}
-            fill="none"
-            stroke="url(#coral)"
-            strokeWidth="1.2"
-            opacity=".65"
-          />
-        );
-      })}
-    </svg>
-  );
-}
 export default function Downloader({
   save,
   locked,
@@ -204,9 +168,9 @@ export default function Downloader({
       <section className="center">
         {!job && !yt && (
           <>
-            <Wave />
+            <div className="wave" aria-hidden />
             <h1>Download audio and video.</h1>
-            <p>Paste a YouTube link to get started.</p>
+            <p>Paste a YouTube link and choose MP3 or MP4.</p>
             <form
               className="bar"
               onSubmit={(e) => {

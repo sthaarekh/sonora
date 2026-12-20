@@ -124,6 +124,8 @@ button:disabled {
   min-width: 0;
 }
 .wave {
+  aspect-ratio: 560 / 150;
+  background: url("/wave.svg") center / contain no-repeat;
   width: 80%;
   margin: 0 auto 22px;
 }
