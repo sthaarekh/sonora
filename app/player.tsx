@@ -22,7 +22,10 @@ import { Art, media } from "./common";
 import { Track, clock } from "../lib/types";
 export default function Player({
   song: t,
-  tracks,
+  title,
+  preload,
+  loading,
+  error: queueError,
   queue,
   set,
   choose,
@@ -30,10 +33,13 @@ export default function Player({
   update,
 }: {
   song: Track;
-  tracks: Track[];
+  title: (id: string) => string;
+  preload: (id?: string) => void;
+  loading: string;
+  error: string;
   queue: string[];
   set: (ids: string[]) => void;
-  choose: (id: string) => void;
+  choose: (id: string, ended?: boolean) => void;
   auto: boolean;
   update: (path: string) => Promise<boolean>;
 }) {
@@ -79,7 +85,7 @@ export default function Player({
   );
   const step = useCallback(
     (dir: number, ended = false) => {
-      const ids = queue.filter((id) => tracks.some((x) => x.id === id)),
+      const ids = queue,
         i = ids.indexOf(t.id);
       if (!ids.length) return;
       if (ended && repeat === 2) {
@@ -100,9 +106,9 @@ export default function Player({
       if (next === t.id) {
         seek(0);
         play();
-      } else choose(next);
+      } else choose(next, ended);
     },
-    [queue, tracks, t.id, repeat, shuffle, choose, play, seek],
+    [queue, t.id, repeat, shuffle, choose, play, seek],
   );
   useEffect(() => {
     const el = active();
@@ -175,6 +181,7 @@ export default function Player({
     expand(false);
     show(false);
   }
+  const warmed = useRef("");
   const props = {
     src,
     onError: () =>
@@ -205,6 +212,18 @@ export default function Player({
       if (!el) return;
       const n = el.currentTime;
       tick(n);
+      const nextId = queue[queue.indexOf(t.id) + 1];
+      if (
+        playing &&
+        !shuffle &&
+        repeat !== 2 &&
+        nextId &&
+        t.duration - n < 45 &&
+        warmed.current !== t.id + nextId
+      ) {
+        warmed.current = t.id + nextId;
+        preload(nextId);
+      }
       localStorage.setItem(resume, String(n));
       if (n <= t.duration && t.duration > 0)
         navigator.mediaSession?.setPositionState?.({
@@ -269,7 +288,11 @@ export default function Player({
             {!full && <Art t={t} />}
             <span>
               <b>{t.title}</b>
-              <small>{t.artist || "Unknown artist"}</small>
+              <small>
+                {loading
+                  ? "Preparing " + loading
+                  : queueError || t.artist || "Unknown artist"}
+              </small>
             </span>
           </button>
           {full && !t.temporary && (
@@ -432,8 +455,12 @@ export default function Player({
           <h2>Queue</h2>
           {queue.map((id, i) => (
             <div className="track" key={id}>
-              <button className="identity" onClick={() => choose(id)}>
-                {tracks.find((x) => x.id === id)?.title}
+              <button
+                className={"identity " + (id === t.id ? "danger" : "")}
+                aria-current={id === t.id ? "true" : undefined}
+                onClick={() => choose(id)}
+              >
+                {title(id)}
               </button>
               {[-1, 1].map((d) => (
                 <button

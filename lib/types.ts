@@ -20,6 +20,8 @@ export type Track = Tags & {
   added: number;
   listen?: boolean;
   temporary?: boolean;
+  streamId?: string;
+  validUntil?: number;
   youtube?: string;
 };
 export type Job = Track & {

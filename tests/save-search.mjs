@@ -54,7 +54,8 @@ try {
         !initial.tracks.some((t) => t.id === saved.id),
     );
     created = saved.id;
-    await row.getByRole("button", { name: /^Add to playlist:/ }).click();
+    await row.getByRole("button", { name: /^Song options:/ }).click();
+    await button("Add to playlist").click();
     await p.getByLabel("New playlist name").fill(name);
     await button("Create and add").click();
     await p.getByText("Added to " + name, { exact: true }).waitFor();

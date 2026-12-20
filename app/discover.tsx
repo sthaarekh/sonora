@@ -6,14 +6,19 @@ import {
   Plus,
   Check,
   ListPlus,
+  MoreHorizontal,
+  ListEnd,
+  ListStart,
   X,
 } from "lucide-react";
+import { loadAudio } from "./audio-queue";
 import { api } from "./common";
 import type { Hit } from "../lib/search";
 import type { Job, Track, Library } from "../lib/types";
 
 export default function Discover({
   onPlay,
+  onQueue,
   data,
   change,
   current,
@@ -21,7 +26,8 @@ export default function Discover({
   data: Library;
   change: (path: string, body?: unknown) => Promise<void>;
   current?: Track;
-  onPlay: (track: Track) => void;
+  onPlay: (track: Track, hit: Hit, following: Hit[]) => void;
+  onQueue: (hit: Hit, next: boolean) => string;
 }) {
   const [hits, setHits] = useState<Hit[]>(),
     [busy, setBusy] = useState(""),
@@ -54,38 +60,10 @@ export default function Discover({
   const [selected, select] = useState<Hit>(),
     [notice, notify] = useState(""),
     [failed, setFailed] = useState<Hit>();
+  const [options, menu] = useState<Hit>();
   const retry = useRef<() => void>(() => {});
-  const cache = useRef(new Map<string, { job: Job; until: number }>());
   const saved = (hit: Hit) =>
     data.tracks.find((x) => x.youtube === hit.id && x.format === "mp3");
-  async function prepare(hit: Hit, signal: AbortSignal) {
-    const cached = cache.current.get(hit.id);
-    if (cached && cached.until > Date.now()) return cached.job;
-    let j = await api<Job & { availableUntil?: number }>(
-      "listen-youtube/" + hit.id,
-      {},
-      signal,
-    );
-    const cancel = () => void api("cancel/" + j.id, {}).catch(() => {});
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      while (["inspect", "convert", "working"].includes(j.state)) {
-        await new Promise((r) => setTimeout(r, 1400));
-        j = await api<Job>("status/" + j.id, undefined, signal);
-        if (j.progress > 0) setMessage("Preparing audio · " + j.progress + "%");
-      }
-      if (j.state !== "done") throw Error(j.error || "Audio is unavailable.");
-      cache.current.set(hit.id, {
-        job: j,
-        until: j.availableUntil
-          ? j.availableUntil - 60000
-          : Date.now() + 3300000,
-      });
-      return j;
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
-  }
   function perform(
     hit: Hit,
     action: "play" | "save",
@@ -99,27 +77,36 @@ export default function Discover({
         let track = existing;
         if (!track && current?.youtube === hit.id) {
           const loaded = await api<Job>(
-            "status/" + current.id,
+            "status/" + (current.streamId || current.id),
             undefined,
             signal,
           ).catch(() => null);
           if (loaded?.state === "done") track = loaded;
         }
-        track ??= await prepare(hit, signal);
+        track ??= await loadAudio(hit, signal, (percent) =>
+          setMessage("Preparing audio · " + percent + "%"),
+        );
         signal.throwIfAborted();
         if (action === "play") {
-          onPlay(track);
+          onPlay(
+            track,
+            hit,
+            hits?.slice(hits.findIndex((x) => x.id === hit.id) + 1) || [],
+          );
           return;
         }
         setMessage("Saving to library…");
-        await change((existing ? "playlist-track/" : "save/") + track.id, {
-          playlist,
-        });
+        await change(
+          (existing ? "playlist-track/" : "save/") +
+            (track.streamId || track.id),
+          {
+            playlist,
+          },
+        );
         notify(playlist ? "Added to " + playlist.name : "Saved to library");
       } catch (e) {
         if (!signal.aborted) {
           setFailed(hit);
-          cache.current.delete(hit.id);
         }
         throw e;
       }
@@ -238,15 +225,65 @@ export default function Discover({
             {saved(hit) ? <Check className="danger" /> : <Plus />}
           </button>
           <button
-            disabled={!!busy}
-            title="Add to playlist"
-            aria-label={"Add to playlist: " + hit.title}
-            onClick={() => select(hit)}
+            title="Song options"
+            aria-label={"Song options: " + hit.title}
+            onClick={() => menu(hit)}
           >
-            <ListPlus />
+            <MoreHorizontal />
           </button>
         </div>
       ))}
+      {options && (
+        <dialog
+          className="panel editor"
+          aria-label="Song options"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={() => menu(undefined)}
+        >
+          <button
+            className="float-right"
+            aria-label="Close"
+            onClick={() => menu(undefined)}
+          >
+            <X />
+          </button>
+          <h2>Song options</h2>
+          <p>{options.title}</p>
+          <button
+            className="w-full justify-start"
+            onClick={() => {
+              notify(onQueue(options, true));
+              menu(undefined);
+            }}
+          >
+            <ListStart />
+            Play Next
+          </button>
+          <button
+            className="w-full justify-start"
+            onClick={() => {
+              notify(onQueue(options, false));
+              menu(undefined);
+            }}
+          >
+            <ListEnd />
+            Add to Queue
+          </button>
+          <button
+            disabled={!!busy}
+            className="w-full justify-start"
+            onClick={() => {
+              select(options);
+              menu(undefined);
+            }}
+          >
+            <ListPlus />
+            Add to playlist
+          </button>
+        </dialog>
+      )}
       {selected && (
         <dialog
           className="panel editor"

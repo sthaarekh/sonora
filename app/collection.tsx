@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Library, Track, clock } from "../lib/types";
 import { Art, api, Upload, media } from "./common";
+import { useQueue } from "./use-queue";
 import Player from "./player";
 import Discover from "./discover";
 const sections = [
@@ -71,28 +72,9 @@ export default function Collection({
     [list, pick] = useState(-1),
     [target, edit] = useState(""),
     [version, refresh] = useState(0);
-  const [queue, setQueue] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.queue || "[]");
-    } catch {
-      return [];
-    }
-  });
-  const [current, start] = useState(() => localStorage.current || "");
-  const [auto, play] = useState(false);
-  const [listening, listen] = useState<Track>();
-  const t = tracks.find((x) => x.id === target),
-    song = listening || tracks.find((x) => x.id === current);
-  const set = (ids: string[]) => {
-    setQueue(ids);
-    localStorage.setItem("queue", JSON.stringify(ids));
-  };
-  function choose(id: string) {
-    listen(undefined);
-    start(id);
-    play(true);
-    localStorage.setItem("current", id);
-  }
+  const player = useQueue(tracks);
+  const { song, queue } = player;
+  const t = tracks.find((x) => x.id === target);
   function navigate(p: string) {
     go(p);
     pick(-1);
@@ -140,18 +122,14 @@ export default function Collection({
     if (name) void update("lists", [...lists, { name, ids: id ? [id] : [] }]);
   }
   function enqueue(next: boolean) {
-    const ids = queue.filter((x) => x !== target);
-    ids.splice(next ? ids.indexOf(current) + 1 : ids.length, 0, target);
-    set(ids);
-    if (!song) {
-      start(target);
-      play(false);
-    }
+    player.enqueue(target, next);
     edit("");
   }
   function begin(id: string) {
-    set(rows.map((x) => x.id));
-    choose(id);
+    player.begin(
+      id,
+      rows.map((x) => x.id),
+    );
   }
   return (
     <>
@@ -193,16 +171,9 @@ export default function Collection({
               <Discover
                 data={data}
                 change={change}
-                current={listening}
-                onPlay={(track) => {
-                  if (!track.temporary) {
-                    set([track.id]);
-                    choose(track.id);
-                    return;
-                  }
-                  listen(track);
-                  play(true);
-                }}
+                current={song?.temporary ? song : undefined}
+                onPlay={player.fromSearch}
+                onQueue={player.queueSearch}
               />
             ) : page === "Settings" ? (
               <section className="panel mt-8">
@@ -495,7 +466,7 @@ export default function Collection({
                   confirm("Permanently delete " + t.title + "?") &&
                   (await update("delete/" + target))
                 ) {
-                  set(queue.filter((x) => x !== target));
+                  player.reorder(queue.filter((x) => x !== target));
                   edit("");
                 }
               }}
@@ -505,18 +476,13 @@ export default function Collection({
           </dialog>
         )}
       </div>
+      {!song && (player.loading || player.error) && (
+        <div className="player mini" role="status">
+          {player.error || "Preparing " + player.loading}
+        </div>
+      )}
       {song && (
-        <Player
-          {...{
-            song,
-            tracks: listening ? [listening] : tracks,
-            queue: listening ? [listening.id] : queue,
-            set,
-            choose,
-            auto,
-            update,
-          }}
-        />
+        <Player {...player} song={song} set={player.reorder} update={update} />
       )}
     </>
   );
