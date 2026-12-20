@@ -28,11 +28,7 @@ function run(
   probe = false,
 ): Promise<string> {
   const local = probe
-    ? "node_modules/ffprobe-static/bin/" +
-      process.platform +
-      "/" +
-      process.arch +
-      "/ffprobe"
+    ? "node_modules/@ffprobe-installer/"+process.platform+"-"+process.arch+"/ffprobe"
     : "node_modules/ffmpeg-static/ffmpeg";
   const proc = spawn(
     existsSync(local) ? local : probe ? "ffprobe" : "ffmpeg",
