@@ -177,6 +177,12 @@ export default function Player({
   }
   const props = {
     src,
+    onError: () =>
+      warn(
+        t.temporary
+          ? "Audio unavailable. Select the result again to reload it."
+          : "Playback unavailable.",
+      ),
     onLoadedMetadata: () => {
       const pos = Number(localStorage.getItem(resume));
       if (pos < t.duration - 1) seek(pos);
@@ -184,7 +190,7 @@ export default function Player({
     onPlaying: () => {
       mark(true);
       warn("");
-      if (last.current !== t.id) {
+      if (!t.temporary && last.current !== t.id) {
         last.current = t.id;
         void update("played/" + t.id);
       }
@@ -266,7 +272,7 @@ export default function Player({
               <small>{t.artist || "Unknown artist"}</small>
             </span>
           </button>
-          {full && (
+          {full && !t.temporary && (
             <button
               aria-label="Favorite"
               onClick={() => update("favorite/" + t.id)}

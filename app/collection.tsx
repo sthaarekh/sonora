@@ -2,6 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   Home,
+  Search,
   Clock,
   History,
   Music,
@@ -15,15 +16,16 @@ import {
   PanelLeft,
   Plus,
   MoreHorizontal,
-  Search,
   Play,
   X,
 } from "lucide-react";
 import { Library, Track, clock } from "../lib/types";
 import { Art, api, Upload, media } from "./common";
 import Player from "./player";
+import Discover from "./discover";
 const sections = [
   "Home",
+  "YouTube",
   "Recently Added",
   "Recently Played",
   "Songs",
@@ -37,6 +39,7 @@ const sections = [
 ];
 const icons = [
   Home,
+  Search,
   Clock,
   History,
   Music,
@@ -77,13 +80,15 @@ export default function Collection({
   });
   const [current, start] = useState(() => localStorage.current || "");
   const [auto, play] = useState(false);
+  const [listening, listen] = useState<Track>();
   const t = tracks.find((x) => x.id === target),
-    song = tracks.find((x) => x.id === current);
+    song = listening || tracks.find((x) => x.id === current);
   const set = (ids: string[]) => {
     setQueue(ids);
     localStorage.setItem("queue", JSON.stringify(ids));
   };
   function choose(id: string) {
+    listen(undefined);
     start(id);
     play(true);
     localStorage.setItem("current", id);
@@ -177,12 +182,21 @@ export default function Collection({
           <main className="shelf">
             <div className="flex justify-between items-center gap-2">
               <h1>{group || playlist?.name || page}</h1>
-              <Link href="/" className="primary">
-                <Plus />
-                Import
-              </Link>
+              {page !== "YouTube" && (
+                <Link href="/" className="primary">
+                  <Plus />
+                  Import
+                </Link>
+              )}
             </div>
-            {page === "Settings" ? (
+            {page === "YouTube" ? (
+              <Discover
+                onPlay={(track) => {
+                  listen(track);
+                  play(true);
+                }}
+              />
+            ) : page === "Settings" ? (
               <section className="panel mt-8">
                 <h2>Storage</h2>
                 <p>
@@ -484,7 +498,17 @@ export default function Collection({
         )}
       </div>
       {song && (
-        <Player {...{ song, tracks, queue, set, choose, auto, update }} />
+        <Player
+          {...{
+            song,
+            tracks: listening ? [listening] : tracks,
+            queue: listening ? [listening.id] : queue,
+            set,
+            choose,
+            auto,
+            update,
+          }}
+        />
       )}
     </>
   );

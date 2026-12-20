@@ -1,3 +1,4 @@
+import { searchYoutube } from "../../../lib/search";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { enqueue, cleanup } from "../../../lib/cloud";
 export const maxDuration = 300;
@@ -55,6 +56,23 @@ async function handler(
         fail("File too large or missing length.", 413);
       if (["login", "logout"].includes(action))
         return await login(r, action === "logout");
+      if (action === "search-youtube" || action === "listen-youtube") {
+        if (!(await owner(r))) fail("Unlock your library.", 401);
+        if (action === "search-youtube") {
+          await limit("search", 30);
+          const q = z
+            .string()
+            .trim()
+            .min(1)
+            .max(160)
+            .parse((await r.json()).query);
+          try {
+            return json(await searchYoutube(q));
+          } catch {
+            fail("YouTube search is unavailable. Try again shortly.", 502);
+          }
+        }
+      }
       if (action === "youtube") {
         await limit("youtube", 40);
         const key = z
@@ -87,7 +105,13 @@ async function handler(
         });
       }
       if (
-        ["upload", "direct", "youtube-download", "uploaded"].includes(action)
+        [
+          "upload",
+          "direct",
+          "youtube-download",
+          "listen-youtube",
+          "uploaded",
+        ].includes(action)
       ) {
         await limit("upload", 16);
         if (
@@ -163,12 +187,18 @@ async function handler(
             where: { key: "ticket:" + key, expires: { gt: new Date() } },
           });
           if (!ticket.count) fail("Upload expired. Choose your file again.");
-        } else if (action === "youtube-download") {
+        } else if (
+          action === "youtube-download" ||
+          action === "listen-youtube"
+        ) {
+          job.temporary = action === "listen-youtube";
           job.youtube = z
             .string()
             .regex(/^[\w-]{11}$/)
             .parse(id);
-          job.format = z.enum(["mp3", "mp4"]).parse((await r.json()).format);
+          job.format = job.temporary
+            ? "mp3"
+            : z.enum(["mp3", "mp4"]).parse((await r.json()).format);
           job.title = "YouTube " + id;
         } else
           await write(
@@ -182,6 +212,7 @@ async function handler(
     if (id && !/^[a-f0-9]{48}$/.test(id)) fail("Invalid identifier");
     if (
       [
+        "listening",
         "original",
         "status",
         "preview",
@@ -194,6 +225,18 @@ async function handler(
       const key = "job:" + id,
         j = await get<Job>(key);
       if (!j) fail("Temporary file expired. Upload again.", 404);
+      if (j.temporary) {
+        if (!(await owner(r))) fail("Unlock your library.", 401);
+        if (
+          !post &&
+          action === "listening" &&
+          j.state === "done" &&
+          (part === "out" || part === "jpg")
+        )
+          return await stream(r, j, part);
+        if (action !== "status" && action !== "cancel")
+          fail("Unavailable", 404);
+      }
       if (!post) {
         if (action === "original" && j.state === "ready") {
           verifyLink(r, id, "original");
@@ -218,7 +261,7 @@ async function handler(
           });
         if (action === "status")
           return json(
-            j.state === "done"
+            j.state === "done" && !j.temporary
               ? { ...j, download: exportLink(id) }
               : j.state === "ready"
                 ? { ...j, original: exportLink(id, undefined, "original") }

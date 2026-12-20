@@ -19,6 +19,7 @@ export type Track = Tags & {
   played?: number;
   added: number;
   listen?: boolean;
+  temporary?: boolean;
 };
 export type Job = Track & {
   state: string;
