@@ -1,0 +1,12 @@
+generator client {
+ provider = "prisma-client-js"
+}
+datasource db {
+ provider = "postgresql"
+}
+model Entry {
+ key String @id
+ value Json
+ expires DateTime?
+ @@index([expires])
+}
