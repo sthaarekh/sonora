@@ -28,7 +28,11 @@ function run(
   probe = false,
 ): Promise<string> {
   const local = probe
-    ? "node_modules/@ffprobe-installer/"+process.platform+"-"+process.arch+"/ffprobe"
+    ? "node_modules/@ffprobe-installer/" +
+      process.platform +
+      "-" +
+      process.arch +
+      "/ffprobe"
     : "node_modules/ffmpeg-static/ffmpeg";
   const proc = spawn(
     existsSync(local) ? local : probe ? "ffprobe" : "ffmpeg",
@@ -202,6 +206,12 @@ export async function processMedia(
     (art && !check.streams.some((s) => s.disposition.attached_pic))
   )
     throw Error("Export verification failed");
+  if (
+    art &&
+    (check.format.tags?.title !== j.title ||
+      (j.artist && check.format.tags?.artist !== j.artist))
+  )
+    throw Error("Export tags missing");
   j.size = +check.format.size;
   await write(j.id + "out", createReadStream(out));
   if (video && j.audio) {

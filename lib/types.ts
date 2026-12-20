@@ -24,7 +24,7 @@ export type Job = Track & {
   state: string;
   progress: number;
   rate: number;
-  art?: boolean;
+  download?: string;
   error?: string;
   source?: string;
 };

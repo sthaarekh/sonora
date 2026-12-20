@@ -628,6 +628,7 @@ dialog::backdrop {
     white-space: nowrap;
     padding: 6px;
     min-width: 74px;
+    flex: 0 0 auto;
     width: auto;
   }
   aside button[aria-current] {
@@ -659,4 +660,15 @@ dialog::backdrop {
   .track > small {
     display: none;
   }
+}
+.primary:not(.go) {
+  background: #d81536;
+}
+.primary:not(.go):hover {
+  background: #c80f30;
+}
+.full .sleeve .art svg {
+  width: 26%;
+  height: 26%;
+  opacity: 0.35;
 }

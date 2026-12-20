@@ -5,6 +5,9 @@ import { Job } from "./lib/types";
 import { processMedia } from "./lib/media";
 import { setTimeout as wait } from "node:timers/promises";
 async function tick() {
+  // A worker refreshes its lease while processing. Interruptions become retryable failures.
+  await db.$executeRaw`UPDATE "Entry" SET "value"="value" || '{"state":"failed","error":"Worker interrupted. Retry this export."}'::jsonb WHERE "key" LIKE 'job:%' AND "value"->>'state'='working' AND ("value"->>'lease')::bigint < ${Date.now()}`;
+
   const expired = await db.entry.findMany({
     where: { expires: { lt: new Date() } },
     take: 30,
@@ -30,7 +33,7 @@ async function tick() {
     j = row.value as unknown as Job;
   const claim = await db.entry.updateMany({
     where: { key, value: { equals: row.value! } },
-    data: { value: { ...j, state: "working" } },
+    data: { value: { ...j, lease: Date.now() + 120000, state: "working" } },
   });
   if (!claim.count) return;
   const dir = await mkdtemp(tmpdir() + "/sonora-"),
@@ -43,7 +46,7 @@ async function tick() {
       else
         await db.entry.updateMany({
           where: { key, value: { path: ["state"], equals: "working" } },
-          data: { value: { ...current, progress } },
+          data: { value: { ...current, lease: Date.now() + 120000, progress } },
         });
     } catch {
       ctrl.abort();

@@ -37,6 +37,25 @@ export default function Shell() {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [dark]);
+  useEffect(() => {
+    if (!data) return;
+    const validate = () => {
+      if (document.visibilityState === "visible")
+        api<Library>("library")
+          .then((next) =>
+            update((old) => (old && old.version < next.version ? next : old)),
+          )
+          .catch((e) => {
+            if (e.message.startsWith("Unlock")) update(undefined);
+          });
+    };
+    const timer = setInterval(validate, 60000);
+    document.addEventListener("visibilitychange", validate);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", validate);
+    };
+  }, [data]);
   async function change(path: string, body: unknown = {}) {
     try {
       update(await api<Library>(path, body));

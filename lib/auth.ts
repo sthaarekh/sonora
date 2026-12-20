@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verify } from "@node-rs/argon2";
 import { get, put, drop, db } from "./store";
-import { randomBytes } from "node:crypto";
+import {
+  randomBytes,
+  createHash,
+  createHmac,
+  timingSafeEqual,
+} from "node:crypto";
 export const token = () => randomBytes(24).toString("hex");
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const session = (r: NextRequest) =>
-  "session:" + (r.cookies.get("sonora")?.value || "");
+  "session:" + digest(r.cookies.get("sonora")?.value || "");
 export const owner = async (r: NextRequest) => !!(await get(session(r)));
 export function fail(message: string, status = 400): never {
   throw NextResponse.json({ error: message }, { status });
@@ -36,7 +42,7 @@ export async function login(r: NextRequest, logout: boolean) {
     fail("Incorrect password.", 401);
   const id = token(),
     ttl = remember ? 2592000 : 43200;
-  await put("session:" + id, {}, ttl);
+  await put("session:" + digest(id), {}, ttl);
   result.cookies.set("sonora", id, {
     httpOnly: true,
     sameSite: "strict",
@@ -45,4 +51,28 @@ export async function login(r: NextRequest, logout: boolean) {
     maxAge: remember ? ttl : undefined,
   });
   return result;
+}
+
+// Sign short-lived export links separately from private library sessions.
+export function exportLink(id: string, until = Date.now() + 3600000) {
+  const secret = process.env.LINK_SECRET || process.env.OWNER_HASH;
+  if (!secret) return "/api/download/" + id;
+  const signature = createHmac("sha256", secret)
+    .update(id + "." + until)
+    .digest("base64url");
+  return "/api/download/" + id + "?until=" + until + "&signature=" + signature;
+}
+export function verifyLink(r: NextRequest, id: string) {
+  const expiry = Number(r.nextUrl.searchParams.get("until"));
+  const expected = exportLink(id, expiry);
+  if (!expected.includes("?")) return;
+  const provided = Buffer.from(r.nextUrl.pathname + r.nextUrl.search);
+  const correct = Buffer.from(expected);
+  if (
+    !Number.isSafeInteger(expiry) ||
+    expiry <= Date.now() ||
+    provided.length !== correct.length ||
+    !timingSafeEqual(provided, correct)
+  )
+    fail("Download link expired.", 403);
 }

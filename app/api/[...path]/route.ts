@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { Readable } from "node:stream";
 import { get, put, write, db } from "../../../lib/store";
 import { formats, heights, Job } from "../../../lib/types";
-import { fail, limit, login, owner, token } from "../../../lib/auth";
+import {
+  fail,
+  limit,
+  login,
+  owner,
+  token,
+  exportLink,
+  verifyLink,
+} from "../../../lib/auth";
 import { stream } from "../../../lib/stream";
 import { library, mutate, tags } from "../../../lib/library";
 import { square } from "../../../lib/media";
@@ -124,10 +132,15 @@ async function handler(
         j = await get<Job>(key);
       if (!j) fail("Temporary file expired. Upload again.", 404);
       if (!post) {
-        if (action === "status") return json(j);
+        if (action === "status")
+          return json(
+            j.state === "done" ? { ...j, download: exportLink(id) } : j,
+          );
         if (action === "preview") return await stream(r, j, "jpg");
-        if (action === "download" && j.state === "done")
+        if (action === "download" && j.state === "done") {
+          verifyLink(r, id);
           return await stream(r, j, "out", true);
+        }
       } else {
         if (action === "cancel") {
           await put(key, { ...j, state: "cancelled" }, 30);

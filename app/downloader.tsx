@@ -75,7 +75,7 @@ export default function Downloader({
     [saved, done] = useState(false),
     [rev, bump] = useState(0);
   const abort = useRef<AbortController | null>(null),
-    retry = useRef<() => void>(() => {});
+    retry = useRef<() => void>(() => warn(""));
   async function run(label: string, fn: (s: AbortSignal) => Promise<void>) {
     retry.current = () => void run(label, fn);
     const c = (abort.current = new AbortController());
@@ -194,12 +194,18 @@ export default function Downloader({
               ) : (
                 <button
                   type="button"
+                  aria-label="Paste from clipboard"
                   className="paste"
                   onClick={() =>
-                    navigator.clipboard
-                      .readText()
+                    (navigator.clipboard?.readText() ?? Promise.reject())
                       .then(setUrl)
-                      .catch(() => warn("Paste directly into the link field."))
+                      .catch(() => {
+                        retry.current = () =>
+                          document
+                            .querySelector<HTMLInputElement>(".bar input")
+                            ?.focus();
+                        warn("Paste directly into the link field.");
+                      })
                   }
                 >
                   <Clipboard />
@@ -311,7 +317,7 @@ export default function Downloader({
                 </div>
                 {job.state === "done" ? (
                   <div className="row">
-                    <a className="primary" href={"/api/download/" + job.id}>
+                    <a className="primary" href={job.download}>
                       <Download />
                       Download {job.format.toUpperCase()}
                     </a>
