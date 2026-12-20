@@ -116,13 +116,13 @@ export default function Downloader({
     }
     set(j.height && j.state === "ready" ? { ...j, format: "mp4" } : j);
   }
-  function source(file?: File) {
+  function source(file?: File, direct?: string) {
     run(file ? "Uploading…" : "Checking link…", async (s) => {
       let name = file?.name;
       if (!file) {
         let u: URL;
         try {
-          u = new URL(url.trim());
+          u = new URL((direct ?? url).trim());
         } catch {
           throw Error("Paste a complete YouTube or direct media URL.");
         }
@@ -134,6 +134,10 @@ export default function Downloader({
               : u.searchParams.get("v") || u.pathname.split("/")[2];
           if (!/^[\w-]{11}$/.test(id || ""))
             throw Error("Choose a link to one YouTube video.");
+          if (direct)
+            throw Error(
+              "Use the creator’s direct file link, not another watch link.",
+            );
           video(await api("youtube/" + id, {}, s));
           return;
         }
@@ -144,7 +148,7 @@ export default function Downloader({
           (file ? "upload" : "direct") +
             "?name=" +
             encodeURIComponent(name || "Original"),
-          file || { url },
+          file || { url: direct ?? url },
           s,
         ),
         s,
@@ -253,6 +257,11 @@ export default function Downloader({
                 )}
                 <h2>{yt.title}</h2>
                 <p>{yt.author_name}</p>
+                <p>
+                  For offline playback, open YouTube and choose Download if
+                  available with your Premium account. The video stays in
+                  YouTube.
+                </p>
                 <a
                   className="primary"
                   href={yt.url}
@@ -260,30 +269,40 @@ export default function Downloader({
                   rel="noreferrer"
                 >
                   <Play />
-                  Watch on YouTube
+                  Open on YouTube
                 </a>
-                <h2 className="mt-6">Download your own YouTube video</h2>
+                <h2 className="mt-6">Save an MP3 or MP4</h2>
                 <p>
-                  In YouTube Studio, find this video under Content, then choose
-                  ⋮ → Download. Upload the file here to save it as MP3 or
-                  another format.
+                  A YouTube watch link doesn’t provide a downloadable file. If
+                  the creator offers a separate download, paste their authorized
+                  file link from a supported host or upload the file.
                 </p>
-                <a
-                  className="studio"
-                  href="https://studio.youtube.com/"
-                  target="_blank"
-                  rel="noreferrer"
+                <form
+                  className="grid gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    source(
+                      undefined,
+                      String(new FormData(e.currentTarget).get("file")),
+                    );
+                  }}
                 >
-                  Open YouTube Studio ↗
-                </a>
-                <p>
-                  For other videos, use an authorized original. Sonora can’t
-                  download from a YouTube watch link.
-                </p>
+                  <input
+                    name="file"
+                    type="url"
+                    required
+                    aria-label="Creator’s direct file link"
+                    placeholder="https://example.com/song.mp3"
+                  />
+                  <button className="studio" disabled={!!busy}>
+                    <Download />
+                    Get download options
+                  </button>
+                </form>
                 {!busy && (
                   <Upload onFile={source}>
                     <UploadCloud />
-                    Upload original
+                    Upload authorized file
                   </Upload>
                 )}
               </>
