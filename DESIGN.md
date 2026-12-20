@@ -1,0 +1,1 @@
+The brief pins a centered Apple-inspired utility and an artwork-led player. Use a coral waveform mark, monochrome system type, 8px spacing, pale gray canvas, white controls and one red action. Keep focus on the source until artwork is available.
