@@ -706,3 +706,62 @@ dialog::backdrop {
     font-size: clamp(24px, 7vw, 34px);
   }
 }
+.loading-window.panel {
+  width: min(86vw, 320px);
+  margin: auto;
+  color: var(--ink);
+  padding: 28px 24px 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.loading-window::backdrop {
+  background: rgb(0 0 0 / 0.35);
+  backdrop-filter: blur(6px);
+}
+.loading-window .lucide {
+  width: 36px;
+  height: 36px;
+  color: var(--red);
+  margin: 0 auto 16px;
+}
+.loading-window h2 {
+  font-size: 19px;
+}
+.loading-window p {
+  margin: 6px 0 18px;
+}
+.loading-window button {
+  width: 100%;
+  background: var(--soft);
+}
+.queue-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: -1px;
+  background: var(--surface);
+  z-index: 2;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.queue-header h2 {
+  margin-right: auto;
+}
+.queue.panel {
+  padding: 0 16px 20px;
+  overscroll-behavior: contain;
+}
+.queue .track {
+  gap: 0;
+}
+.queue .identity span {
+  width: 100%;
+}
+.queue .identity small {
+  font-size: 12px;
+}
+.queue .identity b {
+  font-size: 15px;
+  font-weight: 550;
+}

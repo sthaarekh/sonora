@@ -24,7 +24,7 @@ export default function Player({
   song: t,
   title,
   preload,
-  loading,
+  remove,
   error: queueError,
   queue,
   set,
@@ -35,7 +35,7 @@ export default function Player({
   song: Track;
   title: (id: string) => string;
   preload: (id?: string) => void;
-  loading: string;
+  remove: (id?: string) => void;
   error: string;
   queue: string[];
   set: (ids: string[]) => void;
@@ -288,11 +288,7 @@ export default function Player({
             {!full && <Art t={t} />}
             <span>
               <b>{t.title}</b>
-              <small>
-                {loading
-                  ? "Preparing " + loading
-                  : queueError || t.artist || "Unknown artist"}
-              </small>
+              <small>{queueError || t.artist || "Unknown artist"}</small>
             </span>
           </button>
           {full && !t.temporary && (
@@ -445,14 +441,23 @@ export default function Player({
       </div>
       {full && panel && (
         <section className="queue panel">
-          <button
-            aria-label="Close queue"
-            className="float-right"
-            onClick={() => show(false)}
-          >
-            <X />
-          </button>
-          <h2>Queue</h2>
+          <div className="queue-header">
+            <h2>Queue</h2>
+            <button
+              className="danger"
+              disabled={!queue.some((id) => id !== t.id)}
+              onClick={() => {
+                remove();
+                mix(false);
+                loop(0);
+              }}
+            >
+              Clear Queue
+            </button>
+            <button aria-label="Close queue" onClick={() => show(false)}>
+              <X />
+            </button>
+          </div>
           {queue.map((id, i) => (
             <div className="track" key={id}>
               <button
@@ -460,25 +465,42 @@ export default function Player({
                 aria-current={id === t.id ? "true" : undefined}
                 onClick={() => choose(id)}
               >
-                {title(id)}
+                <span>
+                  {id === t.id && <small>Now playing</small>}
+                  <b>{title(id)}</b>
+                </span>
               </button>
-              {[-1, 1].map((d) => (
-                <button
-                  key={d}
-                  aria-label={d < 0 ? "Move up" : "Move down"}
-                  disabled={!queue[i + d]}
-                  onClick={() => {
-                    const ids = [...queue];
-                    ids.splice(i, 1);
-                    ids.splice(i + d, 0, id);
-                    set(ids);
-                  }}
-                >
-                  {d < 0 ? <ArrowUp /> : <ArrowDown />}
-                </button>
-              ))}
+              {id !== t.id && (
+                <>
+                  {[-1, 1].map((d) => (
+                    <button
+                      key={d}
+                      aria-label={d < 0 ? "Move up" : "Move down"}
+                      disabled={!queue[i + d] || queue[i + d] === t.id}
+                      onClick={() => {
+                        const ids = [...queue];
+                        ids.splice(i, 1);
+                        ids.splice(i + d, 0, id);
+                        set(ids);
+                      }}
+                    >
+                      {d < 0 ? <ArrowUp /> : <ArrowDown />}
+                    </button>
+                  ))}
+                  <button
+                    title="Remove from queue"
+                    aria-label={"Remove " + title(id) + " from queue"}
+                    onClick={() => remove(id)}
+                  >
+                    <X />
+                  </button>
+                </>
+              )}
             </div>
           ))}
+          {!queue.some((id) => id !== t.id) && (
+            <p className="text-center">No other songs in the queue.</p>
+          )}
         </section>
       )}
     </motion.section>

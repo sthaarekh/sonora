@@ -8,11 +8,14 @@ const wav = execFileSync(ffmpeg, [
   "-f",
   "lavfi",
   "-i",
-  "sine=duration=5",
+  "sine=duration=18:sample_rate=16000",
   "-f",
   "wav",
   "pipe:1",
 ]);
+wav.writeUInt32LE(wav.length - 8, 4);
+const dataOffset = wav.indexOf("data") + 4;
+wav.writeUInt32LE(wav.length - dataOffset - 4, dataOffset);
 const b = await chromium.launch({ channel: "chromium" });
 try {
   const p = await b.newPage({ viewport: { width: 390, height: 844 } });
@@ -26,29 +29,50 @@ try {
     id: "a".repeat(48),
     title: "Saved",
     format: "mp3",
-    duration: 5,
+    duration: 18,
     artist: "Local",
   };
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.route("**/api/**", (route) => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await p.route("**/api/**", async (route) => {
     const [, , name, id] = new URL(route.request().url()).pathname.split("/");
     const json = (value) => route.fulfill({ json: value });
     if (name === "library" || name === "played")
       return json({ tracks: [saved], lists: [], version: 1 });
     if (name === "search-youtube") return json(hits);
+    if (name === "listen-youtube" && id === hits[0].id) await gate;
     if (name === "listen-youtube")
       return json({
         ...hits.find((h) => h.id === id),
         id: id.padStart(48, "b"),
         youtube: id,
         format: "mp3",
-        duration: 5,
+        duration: 18,
         temporary: true,
         state: "done",
       });
-    if (name === "media" || name === "listening")
-      return route.fulfill({ contentType: "audio/wav", body: wav });
+    if (name === "media" || name === "listening") {
+      const range = route.request().headers().range;
+      const start = Number(range?.match(/^bytes=(\d+)/)?.[1] || 0);
+      return route.fulfill({
+        status: range ? 206 : 200,
+        headers: {
+          "accept-ranges": "bytes",
+          ...(range
+            ? {
+                "content-range":
+                  "bytes " + start + "-" + (wav.length - 1) + "/" + wav.length,
+              }
+            : {}),
+        },
+        contentType: "audio/wav",
+        body: wav.subarray(start),
+      });
+    }
     return route.abort();
   });
   await p.goto((process.argv[2] || "http://localhost:3000") + "/library", {
@@ -76,6 +100,12 @@ try {
   await p.getByLabel("Search YouTube").fill("test");
   await click("Search");
   await click("Play First");
+  const modal = p.getByRole("dialog", { name: "Loading audio" });
+  await modal.waitFor();
+  assert(await modal.getByText("First").isVisible());
+  await p.screenshot({ path: ".data/loading-test.png" });
+  release();
+  await modal.waitFor({ state: "hidden" });
   await playing("First");
   await click("Song options: Last");
   await click("Add to Queue");
@@ -83,7 +113,7 @@ try {
   await p.getByRole("dialog").getByText("Play Next").click();
   await p.locator(".mini .identity").click();
   await click("Queue");
-  assert.deepEqual(await p.locator(".queue .identity").allTextContents(), [
+  assert.deepEqual(await p.locator(".queue .identity b").allTextContents(), [
     "First",
     "Next",
     "Last",
@@ -98,6 +128,32 @@ try {
   await click("Track options");
   await click("Play next");
   await end("Saved");
+  await p.locator(".mini .identity").click();
+  await click("Queue");
+  const audio = p.locator("audio");
+  const before = await audio.evaluate((el) => {
+    el.addEventListener("pause", () => (el.dataset.paused = "true"));
+    return el.currentTime;
+  });
+  await click("Remove Last from queue");
+  assert.equal(await p.locator(".queue .identity b").count(), 4);
+  await p.screenshot({ path: ".data/queue-test.png" });
+  await click("Clear Queue");
+  assert.deepEqual(await p.locator(".queue .identity b").allTextContents(), [
+    "Saved",
+  ]);
+  assert(await button("Clear Queue").isDisabled());
+  assert(
+    await audio.evaluate(
+      (el, prior) =>
+        !el.paused && !el.dataset.paused && el.currentTime >= prior,
+      before,
+    ),
+  );
+  await audio.evaluate((el) => {
+    el.currentTime = el.duration - 0.35;
+  });
+  await p.waitForFunction(() => document.querySelector("audio").ended);
   assert.deepEqual(errors, []);
   console.log(
     "Verified priority, queue order, automatic continuation, navigation and mixed library playback.",

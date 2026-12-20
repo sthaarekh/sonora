@@ -43,6 +43,25 @@ export function useQueue(tracks: Track[]) {
       JSON.stringify(next.filter((id) => !id.startsWith("yt:"))),
     );
   }
+  function cancelLoading() {
+    ++intent.current;
+    wait("");
+    for (const [id, task] of pending.current) {
+      task.controller.abort();
+      pending.current.delete(id);
+    }
+  }
+  function remove(id?: string) {
+    if (id === current) return;
+    const keep = queue.filter(
+      (x) => x === current || (id !== undefined && x !== id),
+    );
+    if (!id) cancelLoading();
+    else pending.current.get(id)?.controller.abort();
+    suggest((old) => old.filter((x) => keep.includes(x)));
+    set(keep);
+    warn("");
+  }
   function activate(id: string) {
     start(id);
     play(true);
@@ -67,7 +86,10 @@ export function useQueue(tracks: Track[]) {
           cache((old) => ({ ...old, [id]: track }));
         return track;
       })
-      .finally(() => pending.current.delete(id));
+      .finally(() => {
+        if (pending.current.get(id)?.controller === controller)
+          pending.current.delete(id);
+      });
     pending.current.set(id, { task, controller });
     return task;
   }
@@ -140,7 +162,7 @@ export function useQueue(tracks: Track[]) {
     set([...insertTrack(manual, current, id, next), ...tail]);
     if (!song) {
       void choose(id, false, hit);
-      return "Preparing first song";
+      return "Added to queue";
     }
     return next ? "Playing next" : "Added to queue";
   }
@@ -159,6 +181,8 @@ export function useQueue(tracks: Track[]) {
     reorder,
     preload,
     loading,
+    remove,
+    cancelLoading,
     error,
     title: (id: string) =>
       find(id)?.title || results[id]?.title || "Unavailable",

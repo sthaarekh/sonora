@@ -1,3 +1,4 @@
+import LoadingWindow from "./loading-window";
 import { useEffect, useRef, useState } from "react";
 import {
   Headphones,
@@ -45,7 +46,7 @@ export default function Discover({
     notify("");
     setFailed(undefined);
     setBusy(label);
-    setMessage(label === "search" ? "Searching YouTube…" : "Preparing audio…");
+    setMessage(label === "search" ? "Searching YouTube…" : "Loading audio");
     try {
       await work(c.signal);
     } catch (e) {
@@ -84,7 +85,7 @@ export default function Discover({
           if (loaded?.state === "done") track = loaded;
         }
         track ??= await loadAudio(hit, signal, (percent) =>
-          setMessage("Preparing audio · " + percent + "%"),
+          setMessage("Loading audio · " + percent + "%"),
         );
         signal.throwIfAborted();
         if (action === "play") {
@@ -145,7 +146,18 @@ export default function Discover({
           Search
         </button>
       </form>
-      {busy && (
+      {busy && busy !== "search" && (
+        <LoadingWindow
+          title={hits?.find((hit) => hit.id === busy)?.title || "YouTube"}
+          label={message}
+          onCancel={
+            message === "Saving to library…"
+              ? undefined
+              : () => controller.current?.abort()
+          }
+        />
+      )}
+      {busy === "search" && (
         <div className="row" role="status">
           {message}
           <button

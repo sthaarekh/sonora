@@ -1,3 +1,4 @@
+import LoadingWindow from "./loading-window";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -476,9 +477,12 @@ export default function Collection({
           </dialog>
         )}
       </div>
-      {!song && (player.loading || player.error) && (
+      {player.loading && (
+        <LoadingWindow title={player.loading} onCancel={player.cancelLoading} />
+      )}
+      {!song && player.error && (
         <div className="player mini" role="status">
-          {player.error || "Preparing " + player.loading}
+          {player.error}
         </div>
       )}
       {song && (
