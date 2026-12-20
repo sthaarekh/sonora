@@ -1,3 +1,4 @@
+import { processingError } from "./lib/processing-error";
 import { fetchVideo } from "./lib/youtube";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -71,7 +72,7 @@ async function tick() {
   } catch (e) {
     console.error(e);
     j.error = j.youtube
-      ? "Could not download this video. Choose a public, non-live video under 4 hours and 512 MB, or upload an authorized file."
+      ? processingError(e, j.youtube)
       : j.state === "inspect"
         ? "Unsupported file. Choose a playable original under four hours."
         : "Export failed. Try a smaller size or another format.";

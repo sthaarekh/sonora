@@ -1,3 +1,4 @@
+import { processingError } from "./processing-error";
 import { Sandbox } from "@vercel/sandbox";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -92,7 +93,7 @@ async function run(j: Job, key: string) {
    export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
    if [ -n "${j.youtube ? "yes" : ""}" ]; then
      uv venv .data/youtube-env
-     uv pip install --python .data/youtube-env/bin/python yt-dlp==2026.12.12
+     uv pip install --python .data/youtube-env/bin/python 'yt-dlp[default]==2026.12.12'
    fi
    node --import tsx run.mjs`,
     ]);
@@ -121,9 +122,7 @@ async function run(j: Job, key: string) {
         {
           ...j,
           state: "failed",
-          error: j.youtube
-            ? "YouTube did not return a usable file. Retry or upload an authorized original."
-            : "Processing failed. Try a smaller file or another format.",
+          error: processingError(e, j.youtube),
         },
         3600,
       );

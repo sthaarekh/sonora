@@ -58,6 +58,29 @@ async function handler(
         return await login(r, action === "logout");
       if (action === "search-youtube" || action === "listen-youtube") {
         if (!(await owner(r))) fail("Unlock your library.", 401);
+        if (action === "listen-youtube") {
+          const video = z
+            .string()
+            .regex(/^[\w-]{11}$/)
+            .parse(id);
+          const cached = await db.entry.findFirst({
+            where: {
+              key: { startsWith: "job:" },
+              expires: { gt: new Date(Date.now() + 300000) },
+              AND: [
+                { value: { path: ["youtube"], equals: video } },
+                { value: { path: ["temporary"], equals: true } },
+                { value: { path: ["state"], equals: "done" } },
+              ],
+            },
+            orderBy: { expires: "desc" },
+          });
+          if (cached)
+            return json({
+              ...(cached.value as unknown as Job),
+              availableUntil: cached.expires!.getTime(),
+            });
+        }
         if (action === "search-youtube") {
           await limit("search", 30);
           const q = z

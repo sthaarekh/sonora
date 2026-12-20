@@ -14,7 +14,7 @@ chmod 600 .env
 bash -c 'read -rsp "Library password (12–512 characters): " pw; printf "%s" "$pw" | node scripts/password.mjs'
 # Python 3.12 with venv is recommended. Docker includes this environment.
 python3.12 -m venv .data/youtube-env
-.data/youtube-env/bin/python -m pip install yt-dlp==2026.12.12
+.data/youtube-env/bin/python -m pip install 'yt-dlp[default]==2026.12.12'
 npm run db
 ```
 

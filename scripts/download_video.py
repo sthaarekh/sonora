@@ -38,6 +38,7 @@ def progress(event):
 
 options = {
     'noplaylist': True,
+    'js_runtimes': {'node': {}},
     'outtmpl': str(folder / (args.video_id + '.%(ext)s')),
     'format': ('ba[ext=m4a]/ba/b' if args.format == 'mp3' else
                'bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv[ext=mp4]+ba[ext=m4a]'),

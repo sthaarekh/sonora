@@ -1,12 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { Headphones, Play, Search } from "lucide-react";
+import {
+  Headphones,
+  Play,
+  Search,
+  Plus,
+  Check,
+  ListPlus,
+  X,
+} from "lucide-react";
 import { api } from "./common";
 import type { Hit } from "../lib/search";
-import type { Job, Track } from "../lib/types";
+import type { Job, Track, Library } from "../lib/types";
 
 export default function Discover({
   onPlay,
+  data,
+  change,
+  current,
 }: {
+  data: Library;
+  change: (path: string, body?: unknown) => Promise<void>;
+  current?: Track;
   onPlay: (track: Track) => void;
 }) {
   const [hits, setHits] = useState<Hit[]>(),
@@ -22,6 +36,8 @@ export default function Discover({
     controller.current?.abort();
     const c = (controller.current = new AbortController());
     setError("");
+    notify("");
+    setFailed(undefined);
     setBusy(label);
     setMessage(label === "search" ? "Searching YouTube…" : "Preparing audio…");
     try {
@@ -35,25 +51,81 @@ export default function Discover({
       }
     }
   }
-  function play(hit: Hit) {
+  const [selected, select] = useState<Hit>(),
+    [notice, notify] = useState(""),
+    [failed, setFailed] = useState<Hit>();
+  const retry = useRef<() => void>(() => {});
+  const cache = useRef(new Map<string, { job: Job; until: number }>());
+  const saved = (hit: Hit) =>
+    data.tracks.find((x) => x.youtube === hit.id && x.format === "mp3");
+  async function prepare(hit: Hit, signal: AbortSignal) {
+    const cached = cache.current.get(hit.id);
+    if (cached && cached.until > Date.now()) return cached.job;
+    let j = await api<Job & { availableUntil?: number }>(
+      "listen-youtube/" + hit.id,
+      {},
+      signal,
+    );
+    const cancel = () => void api("cancel/" + j.id, {}).catch(() => {});
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      while (["inspect", "convert", "working"].includes(j.state)) {
+        await new Promise((r) => setTimeout(r, 1400));
+        j = await api<Job>("status/" + j.id, undefined, signal);
+        if (j.progress > 0) setMessage("Preparing audio · " + j.progress + "%");
+      }
+      if (j.state !== "done") throw Error(j.error || "Audio is unavailable.");
+      cache.current.set(hit.id, {
+        job: j,
+        until: j.availableUntil
+          ? j.availableUntil - 60000
+          : Date.now() + 3300000,
+      });
+      return j;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  function perform(
+    hit: Hit,
+    action: "play" | "save",
+    playlist?: { index?: number; name: string },
+  ) {
+    select(undefined);
+    retry.current = () => perform(hit, action, playlist);
     void run(hit.id, async (signal) => {
-      let j = await api<Job>("listen-youtube/" + hit.id, {}, signal);
-      const cancel = () => void api("cancel/" + j.id, {}).catch(() => {});
-      signal.addEventListener("abort", cancel, { once: true });
       try {
-        while (["inspect", "convert", "working"].includes(j.state)) {
-          await new Promise((r) => setTimeout(r, 1400));
-          j = await api<Job>("status/" + j.id, undefined, signal);
-          if (j.progress > 0)
-            setMessage("Preparing audio · " + j.progress + "%");
+        const existing = saved(hit);
+        let track = existing;
+        if (!track && current?.youtube === hit.id) {
+          const loaded = await api<Job>(
+            "status/" + current.id,
+            undefined,
+            signal,
+          ).catch(() => null);
+          if (loaded?.state === "done") track = loaded;
         }
-        if (j.state !== "done") throw Error(j.error || "Audio is unavailable.");
-        if (!signal.aborted) onPlay(j);
-      } finally {
-        signal.removeEventListener("abort", cancel);
+        track ??= await prepare(hit, signal);
+        signal.throwIfAborted();
+        if (action === "play") {
+          onPlay(track);
+          return;
+        }
+        setMessage("Saving to library…");
+        await change((existing ? "playlist-track/" : "save/") + track.id, {
+          playlist,
+        });
+        notify(playlist ? "Added to " + playlist.name : "Saved to library");
+      } catch (e) {
+        if (!signal.aborted) {
+          setFailed(hit);
+          cache.current.delete(hit.id);
+        }
+        throw e;
       }
     });
   }
+  const selectedTrack = selected && saved(selected);
   return (
     <section>
       <form
@@ -97,7 +169,30 @@ export default function Discover({
           </button>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {notice && (
+        <div className="row" role="status">
+          <Check />
+          {notice}
+        </div>
+      )}
+      {error && (
+        <>
+          <p role="alert">{error}</p>
+          {failed && (
+            <div className="row">
+              <button onClick={() => retry.current()}>Retry</button>
+              <a
+                className="studio px-3"
+                target="_blank"
+                rel="noreferrer"
+                href={"https://www.youtube.com/watch?v=" + failed.id}
+              >
+                Open on YouTube ↗
+              </a>
+            </div>
+          )}
+        </>
+      )}
       {!busy && !error && !hits?.length && (
         <div className="empty">
           <Headphones />
@@ -115,7 +210,7 @@ export default function Discover({
             disabled={!!busy}
             className="identity"
             aria-label={"Play " + hit.title}
-            onClick={() => play(hit)}
+            onClick={() => perform(hit, "play")}
           >
             <img
               className="art"
@@ -129,10 +224,91 @@ export default function Discover({
                 {hit.artist} · {hit.length}
               </small>
             </span>
-            <Play className="danger mr-2" fill="currentColor" />
+            <Play className="danger" fill="currentColor" />
+          </button>
+          <button
+            disabled={!!busy || !!saved(hit)}
+            title={saved(hit) ? "Saved to library" : "Save to library"}
+            aria-label={
+              (saved(hit) ? "Saved to library: " : "Save to library: ") +
+              hit.title
+            }
+            onClick={() => perform(hit, "save")}
+          >
+            {saved(hit) ? <Check className="danger" /> : <Plus />}
+          </button>
+          <button
+            disabled={!!busy}
+            title="Add to playlist"
+            aria-label={"Add to playlist: " + hit.title}
+            onClick={() => select(hit)}
+          >
+            <ListPlus />
           </button>
         </div>
       ))}
+      {selected && (
+        <dialog
+          className="panel editor"
+          aria-label="Add to playlist"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={() => select(undefined)}
+        >
+          <button
+            className="float-right"
+            aria-label="Close"
+            onClick={() => select(undefined)}
+          >
+            <X />
+          </button>
+          <h2>Add to playlist</h2>
+          <p>{selected.title}</p>
+          {!selectedTrack && (
+            <small>This also saves the song to your library.</small>
+          )}
+          {data.lists.map((list, index) => {
+            const added =
+              !!selectedTrack && list.ids.includes(selectedTrack.id);
+            return (
+              <button
+                disabled={added}
+                key={index}
+                className="w-full justify-start mt-1"
+                onClick={() =>
+                  perform(selected, "save", { index, name: list.name })
+                }
+              >
+                {added ? <Check /> : <ListPlus />}
+                {list.name}
+              </button>
+            );
+          })}
+          <form
+            className="mt-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(
+                new FormData(e.currentTarget).get("name"),
+              ).trim();
+              if (name) perform(selected, "save", { name });
+            }}
+          >
+            <input
+              aria-label="New playlist name"
+              name="name"
+              maxLength={180}
+              placeholder="New playlist name"
+              required
+            />
+            <button className="primary w-full">
+              <Plus />
+              Create and add
+            </button>
+          </form>
+        </dialog>
+      )}
     </section>
   );
 }

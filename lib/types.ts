@@ -20,6 +20,7 @@ export type Track = Tags & {
   added: number;
   listen?: boolean;
   temporary?: boolean;
+  youtube?: string;
 };
 export type Job = Track & {
   state: string;
@@ -29,7 +30,6 @@ export type Job = Track & {
   original?: string;
   sourceExt?: string;
   error?: string;
-  youtube?: string;
 };
 export type Library = {
   tracks: Track[];

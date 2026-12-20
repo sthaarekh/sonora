@@ -191,7 +191,15 @@ export default function Collection({
             </div>
             {page === "YouTube" ? (
               <Discover
+                data={data}
+                change={change}
+                current={listening}
                 onPlay={(track) => {
+                  if (!track.temporary) {
+                    set([track.id]);
+                    choose(track.id);
+                    return;
+                  }
                   listen(track);
                   play(true);
                 }}
