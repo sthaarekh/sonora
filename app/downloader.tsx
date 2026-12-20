@@ -3,14 +3,12 @@ import { motion } from "motion/react";
 import {
   Clipboard,
   Link2,
-  UploadCloud,
   X,
   Download,
   Library,
   ImagePlus,
   Play,
   Music2,
-  ShieldCheck,
 } from "lucide-react";
 import { api, Upload } from "./common";
 import { Job, formats, heights, clock } from "../lib/types";
@@ -208,7 +206,7 @@ export default function Downloader({
           <>
             <Wave />
             <h1>Download audio and video.</h1>
-            <p>Paste a YouTube link or upload your original.</p>
+            <p>Paste a YouTube link to get started.</p>
             <form
               className="bar"
               onSubmit={(e) => {
@@ -257,15 +255,6 @@ export default function Downloader({
                 <Download /> Download
               </button>
             </form>
-            {!busy && (
-              <>
-                <div className="or">or</div>
-                <Upload onFile={source}>
-                  <UploadCloud />
-                  Upload a file
-                </Upload>
-              </>
-            )}
           </>
         )}
         {(job || yt) && (
@@ -314,8 +303,7 @@ export default function Downloader({
                   ))}
                 </div>
                 <small>
-                  Public videos up to 4 hours and 512 MB. Only download media
-                  you have permission to save.
+                  Public videos up to 4 hours and 512 MB.
                 </small>
                 <a
                   className="studio mt-4"
@@ -326,12 +314,6 @@ export default function Downloader({
                   <Play />
                   Watch on YouTube
                 </a>
-                {!busy && (
-                  <Upload onFile={source}>
-                    <UploadCloud />
-                    Upload authorized file
-                  </Upload>
-                )}
               </>
             )}
             {job && (
@@ -526,10 +508,6 @@ export default function Downloader({
           </div>
         )}
       </section>
-      <footer>
-        <ShieldCheck />
-        Only save media you own or have permission to use.
-      </footer>
     </main>
   );
 }
