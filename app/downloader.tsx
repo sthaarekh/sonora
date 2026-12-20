@@ -142,6 +142,37 @@ export default function Downloader({
         }
         name = u.pathname.split("/").pop();
       }
+      if (file && file.size > 4_000_000) {
+        if (file.size > 536870912) throw Error("Choose a file under 512 MiB.");
+        const ticket = await api<{ key: string; credential: string } | null>(
+          "upload-ticket",
+          {},
+          s,
+        );
+        if (ticket) {
+          const { put } = await import("@vercel/blob/client");
+          await put(ticket.key + "src", file, {
+            access: "private",
+            token: ticket.credential,
+            multipart: true,
+            abortSignal: s,
+            onUploadProgress: (e) =>
+              status("Uploading · " + Math.floor(e.percentage) + "%"),
+          });
+          await poll(
+            await api(
+              "uploaded/" +
+                ticket.key +
+                "?name=" +
+                encodeURIComponent(file.name),
+              {},
+              s,
+            ),
+            s,
+          );
+          return;
+        }
+      }
       await poll(
         await api(
           (file ? "upload" : "direct") +

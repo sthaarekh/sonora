@@ -33,7 +33,13 @@ To rotate the password, rerun the password command, restart web and revoke sessi
 DELETE FROM "Entry" WHERE "key" LIKE 'session:%';
 ```
 
-## Deployment
+## Vercel production
+
+The hosted deployment uses Next.js on Vercel, Neon PostgreSQL, a private Vercel Blob store and one temporary Vercel Sandbox per inspection or conversion. Leave API_ORIGIN unset in this configuration. Connect DATABASE_URL and BLOB_READ_WRITE_TOKEN in production. Initialize the empty database with scripts/dev-db.mjs, then set sensitive OWNER_HASH, LINK_SECRET and CRON_SECRET values. Deploy with the Vercel CLI from a clean checkout. No always-on worker or local machine is needed for this configuration.
+
+Media over 4 MB uses a short-lived, single-path direct upload token. The sandbox receives the requested file and processing code. Temporary job access expires after an hour, and a daily cron removes stale data. Vercel jobs have a 300-second request budget and a 260-second sandbox timeout, so large conversions can time out before reaching the general input size cap. Sandbox, compute, database, storage and transfer quotas apply. Monitor usage before sharing widely. Direct URLs still require an explicit DIRECT_HOSTS allowlist.
+
+## Docker deployment
 
 1. Create a private deployment directory, copy the environment template, configure the password as above and set POSTGRES_PASSWORD to a fresh URL-safe random value. Set LINK_SECRET to an independent random secret, for example the output of `openssl rand -hex 32`. Set APP_ORIGIN to your public HTTPS origin without a trailing slash. Use separate secrets in each environment.
 2. Run `docker compose up -d --build` on a Docker host. Compose initializes PostgreSQL on first volume creation, runs Next.js on loopback port 3000 and starts a constrained worker with shared media storage. Apply subsequent SQL migrations in order before upgrading. Back up both volumes and test restores. For managed PostgreSQL remove the db service, its dependency and DATABASE_URL override, then use your provider's TLS connection string and run migrations before starting.
