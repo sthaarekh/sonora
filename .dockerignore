@@ -1,0 +1,8 @@
+.git
+.data
+.next
+node_modules
+.env*
+*.tsbuildinfo
+*.mp4
+*.mp3

@@ -1,0 +1,247 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Readable } from "node:stream";
+import { get, put, write, db } from "../../../lib/store";
+import { formats, heights, Job } from "../../../lib/types";
+import {
+  fail,
+  limit,
+  login,
+  owner,
+  token,
+  exportLink,
+  verifyLink,
+} from "../../../lib/auth";
+import { stream } from "../../../lib/stream";
+import { library, mutate, tags } from "../../../lib/library";
+import { square } from "../../../lib/media";
+import { z } from "zod";
+const json = (value: unknown) =>
+  NextResponse.json(value, {
+    headers: { "Cache-Control": "private,no-store" },
+  });
+async function handler(
+  r: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  try {
+    const [action, id, part] = (await params).path;
+    const post = r.method === "POST",
+      length = Number(r.headers.get("content-length"));
+    if (post) {
+      if (
+        r.headers.get("origin") !== (process.env.APP_ORIGIN || r.nextUrl.origin)
+      )
+        fail("Invalid origin", 403);
+      if (
+        !r.headers.has("content-length") ||
+        length >
+          (action === "upload"
+            ? 536870912
+            : ["cover", "art"].includes(action)
+              ? 10485760
+              : 1048576)
+      )
+        fail("File too large or missing length.", 413);
+      if (["login", "logout"].includes(action))
+        return await login(r, action === "logout");
+      if (action === "youtube") {
+        await limit("youtube", 40);
+        const key = z
+            .string()
+            .regex(/^[\w-]{11}$/)
+            .parse(id),
+          url = "https://www.youtube.com/watch?v=" + key;
+        const res = await fetch(
+          "https://www.youtube.com/oembed?format=json&url=" +
+            encodeURIComponent(url),
+          { signal: AbortSignal.timeout(9000) },
+        ).catch(() => null);
+        return json({ url, ...(res?.ok ? await res.json() : {}) });
+      }
+      if (["upload", "direct", "youtube-download"].includes(action)) {
+        await limit("upload", 16);
+        if (
+          (await db.entry.count({ where: { key: { startsWith: "job:" } } })) >=
+          60
+        )
+          fail("Conversion storage busy. Try again later.", 429);
+        let body: ReadableStream | null = r.body;
+        if (action === "direct") {
+          const url = new URL((await r.json()).url);
+          if (
+            url.protocol !== "https:" ||
+            url.port ||
+            url.username ||
+            url.password ||
+            !(process.env.DIRECT_HOSTS || "")
+              .split(",")
+              .includes(url.hostname) ||
+            /(^|\.)(youtube\.com|youtu\.be|googlevideo\.com|youtube-nocookie\.com)$/.test(
+              url.hostname,
+            )
+          )
+            fail(
+              "This host is unavailable. Upload your authorized original instead.",
+            );
+          const res = await fetch(url, {
+            redirect: "error",
+            signal: AbortSignal.timeout(120000),
+          });
+          if (!res.ok) fail("Cannot retrieve this file.");
+          body = res.body;
+        }
+        if (!body) fail("Choose a file.");
+        const key = token();
+        const job: Job = {
+          id: key,
+          sourceExt:
+            r.nextUrl.searchParams
+              .get("name")
+              ?.toLowerCase()
+              .match(
+                /\.(mp4|m4v|mov|mkv|webm|wav|flac|mp3|aac|ogg|oga|opus|aiff|m4a)$/,
+              )?.[1] || "bin",
+          title: (r.nextUrl.searchParams.get("name") || "Untitled")
+            .replace(/\.[^.]+$/, "")
+            .slice(0, 180),
+          artist: "",
+          album: "",
+          genre: "",
+          track: "",
+          date: "",
+          height: 0,
+          duration: 0,
+          progress: 0,
+          size: 0,
+          hash: "",
+          state: "inspect",
+          format: "mp3",
+          rate: 192,
+          audio: false,
+          cover: false,
+          added: 0,
+        };
+        if (action === "youtube-download") {
+          job.youtube = z
+            .string()
+            .regex(/^[\w-]{11}$/)
+            .parse(id);
+          job.format = z.enum(["mp3", "mp4"]).parse((await r.json()).format);
+          job.title = "YouTube " + id;
+        } else
+          await write(
+            key + "src",
+            Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
+          );
+        await put("job:" + key, job, 3600);
+        return json(job);
+      }
+    }
+    if (id && !/^[a-f0-9]{48}$/.test(id)) fail("Invalid identifier");
+    if (
+      [
+        "original",
+        "status",
+        "preview",
+        "download",
+        "cancel",
+        "cover",
+        "convert",
+      ].includes(action)
+    ) {
+      const key = "job:" + id,
+        j = await get<Job>(key);
+      if (!j) fail("Temporary file expired. Upload again.", 404);
+      if (!post) {
+        if (action === "original" && j.state === "ready") {
+          verifyLink(r, id, "original");
+          return await stream(
+            r,
+            { ...j, format: j.sourceExt || "bin" },
+            "src",
+            true,
+            true,
+          );
+        }
+        if (action === "status")
+          return json(
+            j.state === "done"
+              ? { ...j, download: exportLink(id) }
+              : j.state === "ready"
+                ? { ...j, original: exportLink(id, undefined, "original") }
+                : j,
+          );
+        if (action === "preview") return await stream(r, j, "jpg");
+        if (action === "download" && j.state === "done") {
+          verifyLink(r, id);
+          return await stream(r, j, "out", true);
+        }
+      } else {
+        if (action === "cancel") {
+          await put(key, { ...j, state: "cancelled" }, 30);
+          return json({});
+        }
+        if (!["ready", "done", "failed"].includes(j.state) || !j.hash)
+          fail("Source unavailable");
+        if (action === "cover") {
+          await write(
+            id + "jpg",
+            Readable.from(await square(Buffer.from(await r.arrayBuffer()))),
+          );
+          j.cover = true;
+        } else if (action === "convert") {
+          await limit("exports", 20);
+          const input = await r.json(),
+            { format, rate, height } = input;
+          const video = ["mp4", "webm"].includes(format);
+          if (
+            !formats.includes(format) ||
+            (!video && !j.audio) ||
+            (video &&
+              (!j.height ||
+                !(heights.includes(height) || height === j.height) ||
+                height > j.height)) ||
+            ![128, 192, 256, 320].includes(rate)
+          )
+            fail("Invalid output settings");
+          Object.assign(j, tags.parse(input), {
+            format,
+            rate,
+            state: "convert",
+            progress: 0,
+            listen: false,
+            error: "",
+          });
+          if (video) j.height = height;
+        } else fail("Invalid operation");
+        await put(key, j, 3600);
+        return json(j);
+      }
+      fail("Unavailable", 404);
+    }
+    if (!(await owner(r))) fail("Unlock your library.", 401);
+    if (post) return json(await mutate(r, action, id));
+    const data = await library();
+    if (action === "library") return json(data);
+    const track = data.tracks.find((t) => t.id === id);
+    if (action === "media" && track)
+      return await stream(
+        r,
+        track,
+        part,
+        r.nextUrl.searchParams.has("download"),
+      );
+    fail("Not found", 404);
+  } catch (e) {
+    if (e instanceof Response) return e;
+    if (e instanceof z.ZodError) return jsonError("Check the supplied fields.");
+    console.error(e);
+    return jsonError(
+      "Could not process this request. Check the file and try again.",
+    );
+  }
+}
+function jsonError(error: string) {
+  return NextResponse.json({ error }, { status: 400 });
+}
+export { handler as GET, handler as POST, handler as HEAD };
