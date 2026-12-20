@@ -54,17 +54,23 @@ export async function login(r: NextRequest, logout: boolean) {
 }
 
 // Sign short-lived export links separately from private library sessions.
-export function exportLink(id: string, until = Date.now() + 3600000) {
+export function exportLink(
+  id: string,
+  until = Date.now() + 3600000,
+  action = "download",
+) {
   const secret = process.env.LINK_SECRET || process.env.OWNER_HASH;
-  if (!secret) return "/api/download/" + id;
+  if (!secret) return "/api/" + action + "/" + id;
   const signature = createHmac("sha256", secret)
-    .update(id + "." + until)
+    .update(action + "." + id + "." + until)
     .digest("base64url");
-  return "/api/download/" + id + "?until=" + until + "&signature=" + signature;
+  return (
+    "/api/" + action + "/" + id + "?until=" + until + "&signature=" + signature
+  );
 }
-export function verifyLink(r: NextRequest, id: string) {
+export function verifyLink(r: NextRequest, id: string, action = "download") {
   const expiry = Number(r.nextUrl.searchParams.get("until"));
-  const expected = exportLink(id, expiry);
+  const expected = exportLink(id, expiry, action);
   if (!expected.includes("?")) return;
   const provided = Buffer.from(r.nextUrl.pathname + r.nextUrl.search);
   const correct = Buffer.from(expected);

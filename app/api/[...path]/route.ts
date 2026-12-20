@@ -94,6 +94,13 @@ async function handler(
         const key = token();
         const job: Job = {
           id: key,
+          sourceExt:
+            r.nextUrl.searchParams
+              .get("name")
+              ?.toLowerCase()
+              .match(
+                /\.(mp4|m4v|mov|mkv|webm|wav|flac|mp3|aac|ogg|oga|opus|aiff|m4a)$/,
+              )?.[1] || "bin",
           title: (r.nextUrl.searchParams.get("name") || "Untitled")
             .replace(/\.[^.]+$/, "")
             .slice(0, 180),
@@ -124,17 +131,37 @@ async function handler(
     }
     if (id && !/^[a-f0-9]{48}$/.test(id)) fail("Invalid identifier");
     if (
-      ["status", "preview", "download", "cancel", "cover", "convert"].includes(
-        action,
-      )
+      [
+        "original",
+        "status",
+        "preview",
+        "download",
+        "cancel",
+        "cover",
+        "convert",
+      ].includes(action)
     ) {
       const key = "job:" + id,
         j = await get<Job>(key);
       if (!j) fail("Temporary file expired. Upload again.", 404);
       if (!post) {
+        if (action === "original" && j.state === "ready") {
+          verifyLink(r, id, "original");
+          return await stream(
+            r,
+            { ...j, format: j.sourceExt || "bin" },
+            "src",
+            true,
+            true,
+          );
+        }
         if (action === "status")
           return json(
-            j.state === "done" ? { ...j, download: exportLink(id) } : j,
+            j.state === "done"
+              ? { ...j, download: exportLink(id) }
+              : j.state === "ready"
+                ? { ...j, original: exportLink(id, undefined, "original") }
+                : j,
           );
         if (action === "preview") return await stream(r, j, "jpg");
         if (action === "download" && j.state === "done") {

@@ -26,7 +26,15 @@ await click("Unlock");
 await p.getByText("Your library is empty").waitFor();
 await click("Import");
 await p.locator("input[type=file]").first().setInputFiles(".data/test.wav");
-await click("Convert to MP3");
+const original = p.waitForEvent("download");
+await click("Download original");
+assert.deepEqual(
+  fs.readFileSync(await (await original).path()),
+  fs.readFileSync(".data/test.wav"),
+);
+const converted = p.waitForEvent("download");
+await click("Download MP3");
+assert.match((await converted).suggestedFilename(), /\.mp3$/);
 await click("Save to library");
 await p.getByText("Saved", { exact: true }).waitFor();
 await click("Library");

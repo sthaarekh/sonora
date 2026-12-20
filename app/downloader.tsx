@@ -1,7 +1,6 @@
 import { useState, useRef } from "react";
 import { motion } from "motion/react";
 import {
-  ArrowRight,
   Clipboard,
   Link2,
   UploadCloud,
@@ -107,6 +106,14 @@ export default function Downloader({
     s.removeEventListener("abort", cancel);
     if (j.state === "failed") throw Error(j.error);
     if (j.state === "ready") max(j.height);
+    if (j.state === "done" && j.download) {
+      const link = document.createElement("a");
+      link.href = j.download;
+      link.download = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
     set(j.height && j.state === "ready" ? { ...j, format: "mp4" } : j);
   }
   function source(file?: File) {
@@ -166,8 +173,8 @@ export default function Downloader({
         {!job && !yt && (
           <>
             <Wave />
-            <h1>Save your favorites.</h1>
-            <p>Paste a link or upload a file to get started.</p>
+            <h1>Download audio and video.</h1>
+            <p>Paste a supported file link or upload your original.</p>
             <form
               className="bar"
               onSubmit={(e) => {
@@ -212,12 +219,8 @@ export default function Downloader({
                   <span>Paste</span>
                 </button>
               )}
-              <button
-                className="primary go"
-                disabled={!!busy}
-                aria-label="Continue"
-              >
-                <ArrowRight />
+              <button className="primary go" disabled={!!busy}>
+                <Download /> Download
               </button>
             </form>
             {!busy && (
@@ -259,7 +262,24 @@ export default function Downloader({
                   <Play />
                   Watch on YouTube
                 </a>
-                <p>To convert this video, upload your authorized original.</p>
+                <h2 className="mt-6">Download your own YouTube video</h2>
+                <p>
+                  In YouTube Studio, find this video under Content, then choose
+                  ⋮ → Download. Upload the file here to save it as MP3 or
+                  another format.
+                </p>
+                <a
+                  className="studio"
+                  href="https://studio.youtube.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open YouTube Studio ↗
+                </a>
+                <p>
+                  For other videos, use an authorized original. Sonora can’t
+                  download from a YouTube watch link.
+                </p>
                 {!busy && (
                   <Upload onFile={source}>
                     <UploadCloud />
@@ -315,11 +335,16 @@ export default function Downloader({
                     </small>
                   </div>
                 </div>
+                {job.state === "ready" && job.original && !busy && (
+                  <a className="studio mb-4" href={job.original} download>
+                    <Download /> Download original
+                  </a>
+                )}
                 {job.state === "done" ? (
                   <div className="row">
                     <a className="primary" href={job.download}>
                       <Download />
-                      Download {job.format.toUpperCase()}
+                      Download {job.format.toUpperCase()} again
                     </a>
                     <button
                       disabled={saved || !!busy}
@@ -427,8 +452,7 @@ export default function Downloader({
                         )
                       }
                     >
-                      Convert to {job.format.toUpperCase()}
-                      <ArrowRight />
+                      <Download /> Download {job.format.toUpperCase()}
                     </button>
                   </fieldset>
                 )}

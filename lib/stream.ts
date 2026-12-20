@@ -16,8 +16,10 @@ export async function stream(
   t: Track,
   part: string,
   download = false,
+  allowOriginal = false,
 ) {
   if (!(
+    (part === "src" && allowOriginal && download) ||
     part === "out" ||
     (part === "jpg" && t.cover) ||
     (part === "listen" && t.listen)
@@ -42,7 +44,9 @@ export async function stream(
   }
   const headers = new Headers({
     "Content-Type":
-      mime[part === "jpg" ? "jpg" : part === "listen" ? "m4a" : t.format],
+      part === "src"
+        ? "application/octet-stream"
+        : mime[part === "jpg" ? "jpg" : part === "listen" ? "m4a" : t.format],
     "Content-Length": String(b - a + 1),
     "Accept-Ranges": "bytes",
     "Cache-Control": "private,no-store",

@@ -672,3 +672,37 @@ dialog::backdrop {
   height: 26%;
   opacity: 0.35;
 }
+.bar .go {
+  width: auto;
+  padding: 0 18px;
+  background: #d81536;
+}
+.bar .go svg {
+  width: 19px;
+  height: 19px;
+}
+.studio {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  background: var(--soft);
+  border-radius: 12px;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .center .bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 10px;
+    gap: 8px;
+  }
+  .bar .go {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .center h1 {
+    font-size: clamp(24px, 7vw, 34px);
+  }
+}
