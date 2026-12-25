@@ -34,9 +34,14 @@ export async function enqueue(j: Job) {
   if (!process.env.VERCEL || !["inspect", "convert"].includes(j.state))
     return put(key, j, 3600);
   await put(key, { ...j, state: "working", lease: Date.now() + 290000 }, 3600);
-  waitUntil(run(j, key));
+  const { promise, resolve } = Promise.withResolvers<Job>();
+  const task = run(j, key, resolve);
+  // Report success as soon as the result is durable, before sandbox shutdown.
+  // On failure the normal status endpoint provides the stored error.
+  waitUntil(task.finally(() => resolve(j)));
+  return { finished: promise };
 }
-async function run(j: Job, key: string) {
+async function run(j: Job, key: string, ready: (result: Job) => void) {
   const dir = await mkdtemp(tmpdir() + "/job-");
   let vm: Sandbox | undefined;
   const ctrl = new AbortController();
@@ -91,18 +96,24 @@ async function run(j: Job, key: string) {
     const result = JSON.parse(raw.toString()) as Job;
     if (result.id !== j.id || !["done", "ready"].includes(result.state))
       throw Error("Invalid output");
-    for (const suffix of [
+    const outputs = [
+      ...(result.state === "done" ? ["out"] : []),
       ...(result.cover ? ["jpg"] : []),
       ...(result.listen ? ["listen"] : []),
-      ...(result.state === "done" ? ["out"] : []),
-    ]) {
+    ];
+    const sandbox = vm;
+    async function transfer(suffix: string) {
       const path = j.id + suffix;
-      const file = await vm.readFile({ path });
+      const file = await sandbox.readFile({ path });
       if (!file) throw Error("Missing " + suffix);
       await write(path, Readable.from(file));
     }
-    if ((await get<Job>(key))?.state === "working")
+    if (j.temporary) await Promise.all(outputs.map(transfer));
+    else for (const suffix of outputs) await transfer(suffix);
+    if ((await get<Job>(key))?.state === "working") {
       await put(key, result, 3600);
+      ready(result);
+    }
   } catch (e) {
     console.error("Media processing failed", String(e).slice(-650));
     if ((await get<Job>(key))?.state === "working")

@@ -26,7 +26,10 @@ export async function stream(
   ))
     fail("Unavailable", 404);
   const key = t.id + part,
-    n = await size(key),
+    n =
+      part === "out" && t.temporary && Number.isSafeInteger(t.size) && t.size > 0
+        ? t.size
+        : await size(key),
     range = r.headers.get("range");
   let a = 0,
     b = n - 1;

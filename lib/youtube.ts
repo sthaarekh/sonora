@@ -13,33 +13,39 @@ export async function fetchVideo(j: Job, dir: string, signal: AbortSignal) {
   const local = ".data/youtube-env/bin/python";
   const python =
     process.env.YOUTUBE_PYTHON || (existsSync(local) ? local : "python3");
-  await promisify(execFile)(
-    python,
-    [
-      "scripts/download_video.py",
-      "--folder",
-      dir,
-      "--format",
-      j.format,
-      "--",
-      id,
-    ],
-    {
-      signal,
-      timeout: 900000,
-      env: {
-        NODE_ENV: process.env.NODE_ENV,
-        PATH: process.env.PATH,
-        HOME: dir,
-        TMPDIR: dir,
-        PYTHONUTF8: "1",
+  await Promise.all([
+    fetchCover(j, id, signal),
+    promisify(execFile)(
+      python,
+      [
+        "scripts/download_video.py",
+        "--folder",
+        dir,
+        "--format",
+        j.format,
+        "--",
+        id,
+      ],
+      {
+        signal,
+        timeout: 900000,
+        env: {
+          NODE_ENV: process.env.NODE_ENV,
+          PATH: process.env.PATH,
+          HOME: dir,
+          TMPDIR: dir,
+          PYTHONUTF8: "1",
+        },
       },
-    },
-  );
+    ),
+  ]);
   const meta = JSON.parse(await readFile(dir + "/metadata.json", "utf8"));
   for (const key of ["title", "artist", "album", "date"] as const)
     if (meta[key]) j[key] = String(meta[key]).slice(0, 180);
   await write(j.id + "src", createReadStream(dir + "/" + id + "." + meta.ext));
+}
+
+async function fetchCover(j: Job, id: string, signal: AbortSignal) {
   for (const resolution of ["maxresdefault", "hqdefault"]) {
     try {
       const image = await fetch(

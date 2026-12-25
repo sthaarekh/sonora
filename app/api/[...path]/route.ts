@@ -228,7 +228,39 @@ async function handler(
             key + "src",
             Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
           );
-        await enqueue(job);
+        const task = await enqueue(job);
+        if (task && job.temporary && r.headers.get("prefer") === "wait=20") {
+          // Flush the ID for cancellation. Older clients and local workers
+          // still get the immediate JSON response and poll for completion.
+          const encoder = new TextEncoder();
+          const body = new ReadableStream({
+            async start(controller) {
+              controller.enqueue(encoder.encode(" "));
+              let timeout: ReturnType<typeof setTimeout> | undefined;
+              try {
+                const result = await Promise.race([
+                  task.finished,
+                  new Promise<Job>((resolve) => {
+                    timeout = setTimeout(() => resolve(job), 20000);
+                  }),
+                ]);
+                if (controller.desiredSize !== null) {
+                  controller.enqueue(encoder.encode(JSON.stringify(result)));
+                  controller.close();
+                }
+              } finally {
+                clearTimeout(timeout);
+              }
+            },
+          });
+          return new Response(body, {
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "private,no-store",
+              "X-Sonora-Job": job.id,
+            },
+          });
+        }
         return json(job);
       }
     }
@@ -245,11 +277,15 @@ async function handler(
         "convert",
       ].includes(action)
     ) {
-      const key = "job:" + id,
-        j = await get<Job>(key);
+      const key = "job:" + id;
+      const [j, authorized] = await Promise.all([
+        get<Job>(key),
+        action === "listening" ? owner(r) : undefined,
+      ]);
       if (!j) fail("Temporary file expired. Upload again.", 404);
       if (j.temporary) {
-        if (!(await owner(r))) fail("Unlock your library.", 401);
+        if (!(authorized ?? (await owner(r))))
+          fail("Unlock your library.", 401);
         if (
           !post &&
           action === "listening" &&

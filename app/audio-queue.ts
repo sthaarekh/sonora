@@ -21,14 +21,28 @@ export async function loadAudio(
   signal: AbortSignal,
   progress?: (percent: number) => void,
 ): Promise<Track> {
-  let job = await api<Job & { availableUntil?: number }>(
-    "listen-youtube/" + hit.id,
-    {},
+  const response = await fetch("/api/listen-youtube/" + hit.id, {
+    method: "POST",
+    headers: { Prefer: "wait=20" },
+    body: "{}",
     signal,
-  );
-  const cancel = () => void api("cancel/" + job.id, {}).catch(() => {});
+  });
+  let id = response.headers.get("X-Sonora-Job");
+  const cancel = () => {
+    if (id) void api("cancel/" + id, {}).catch(() => {});
+  };
   signal.addEventListener("abort", cancel, { once: true });
   try {
+    let job: Job & { availableUntil?: number };
+    try {
+      job = await response.json();
+    } catch (error) {
+      if (!id || signal.aborted) throw error;
+      // Recover an interrupted response without starting another conversion.
+      job = await api<Job>("status/" + id, undefined, signal);
+    }
+    if (!response.ok) throw Error(job.error || "Audio unavailable.");
+    id = job.id;
     while (["inspect", "working", "convert"].includes(job.state)) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       job = await api<Job>("status/" + job.id, undefined, signal);
