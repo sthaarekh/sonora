@@ -5,6 +5,7 @@ import { api } from "./common";
 import { previewUrl } from "./progressive";
 import {
   completedAudio,
+  savedAudio,
   searchId,
   insertTrack,
   loadAudio,
@@ -50,8 +51,7 @@ export function useQueue(tracks: Track[]) {
       for (const job of tasks.values()) job.controller.abort();
     };
   }, []);
-  const saved = (hit: Hit) =>
-    tracks.find((t) => t.format === "mp3" && t.youtube === hit.id);
+  const saved = (hit: Hit) => savedAudio(tracks, hit);
   const key = (hit: Hit) => saved(hit)?.id || searchId(hit);
   const find = (id: string) => tracks.find((t) => t.id === id) || prepared[id];
   const song = find(current);

@@ -5,6 +5,18 @@ import { api } from "./common";
 
 export const searchId = (hit: Hit) => "yt:" + hit.id;
 
+// Match the exact video only. A saved film can also supply its audio rendition.
+export function savedAudio(tracks: Track[], hit: Hit) {
+  return (
+    tracks.find((t) => t.youtube === hit.id && t.format === "mp3") ??
+    tracks.find(
+      (t) =>
+        t.youtube === hit.id &&
+        (t.listen || ["aac", "m4a", "flac"].includes(t.format)),
+    )
+  );
+}
+
 export function insertTrack(
   queue: string[],
   current: string,
@@ -53,9 +65,9 @@ export async function loadAudio(
       ) {
         const track = await progressiveTrack(hit, id, response.body);
         if (track) return track;
-        return await completedAudio(id, signal);
-      }
-      job = await response.json();
+        // The server closed the stream without audio. Read its final error once.
+        job = await api<Job>("status/" + id, undefined, signal);
+      } else job = await response.json();
     } catch (error) {
       if (!id || signal.aborted) throw error;
       // Recover an interrupted response without starting another conversion.

@@ -92,12 +92,17 @@ try {
   await click("YouTube");
   await page.getByLabel("Search YouTube").fill("tone");
   await click("Search");
+  await page.getByText(/Ready/).waitFor({ timeout: 5000 });
+  assert.equal(await page.locator("audio").count(), 0);
+  const start = Date.now();
   await click("Play Fixture");
   await page.waitForFunction(
     () => document.querySelector("audio")?.currentTime > 0.05,
     null,
     { timeout: 6000 },
   );
+  console.log("Click to audio advancing, ms", Date.now() - start);
+  assert.ok(Date.now() - start < 2000);
   assert.equal(await page.locator("video,iframe").count(), 0);
   await click("Save to library: Fixture");
   await page.getByRole("dialog").waitFor();

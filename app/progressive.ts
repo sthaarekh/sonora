@@ -5,6 +5,20 @@ import type { Track } from "../lib/types";
 const live = new Map<string, string>();
 export const previewUrl = (id?: string) => (id ? live.get(id) : undefined);
 
+// Cached files can use native playback and seeking, including on Safari.
+const preloaded = new Map<string, string>();
+export function attachPreload(id: string, audio: Blob) {
+  if (live.has(id) || preloaded.has(id)) return;
+  const url = URL.createObjectURL(audio);
+  preloaded.set(id, url);
+}
+export function releasePreload(id: string, url: string) {
+  if (preloaded.get(id) !== url) return;
+  preloaded.delete(id);
+  URL.revokeObjectURL(url);
+}
+export const cachedUrl = (id: string) => preloaded.get(id);
+
 export async function progressiveTrack(
   hit: Hit,
   id: string,

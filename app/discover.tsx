@@ -1,4 +1,6 @@
 import LoadingWindow from "./loading-window";
+import { media } from "./common";
+import { attachPreload } from "./progressive";
 import { useEffect, useRef, useState } from "react";
 import {
   Headphones,
@@ -12,11 +14,12 @@ import {
   ListStart,
   X,
 } from "lucide-react";
-import type { loadAudio } from "./audio-queue";
+import { savedAudio, type loadAudio } from "./audio-queue";
 import type { Hit } from "../lib/search";
 import type { Track, Library } from "../lib/types";
 
 export default function Discover({
+  playingId,
   onPlay,
   onQueue,
   data,
@@ -24,6 +27,7 @@ export default function Discover({
   getAudio,
   search,
 }: {
+  playingId?: string;
   data: Library;
   change: (path: string, body?: unknown) => Promise<void>;
   getAudio: typeof loadAudio;
@@ -37,11 +41,78 @@ export default function Discover({
     [error, setError] = useState("");
 
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const buffered = useRef<{ id: string; audio: Blob } | null>(null);
+  const dwell = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopDwell = () => clearTimeout(dwell.current);
+  const warming = useRef<AbortController | null>(null);
+  const [warm, setWarm] = useState<{
+    id: string;
+    state: "Loading" | "Ready" | "Sign-in required";
+  }>();
+  useEffect(
+    () => () => {
+      clearTimeout(dwell.current);
+      controller.current?.abort();
+      warming.current?.abort();
+    },
+    [],
+  );
+
+  function focusResult(hit: Hit) {
+    stopDwell();
+    if (busy || warm?.id === hit.id || playingId === hit.id) return;
+    dwell.current = setTimeout(() => prime(hit), 650);
+  }
+
+  // Only one speculative request at a time. The queue shares
+  // its pending task with Play and Save, so clicking early never restarts it.
+  function prime(hit?: Hit) {
+    if (!hit || playingId === hit.id) return;
+    const connection = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection;
+    if (connection?.saveData) return;
+    warming.current?.abort();
+    buffered.current = null;
+    const c = new AbortController();
+    warming.current = c;
+    setWarm({ id: hit.id, state: "Loading" });
+    const local = savedAudio(data.tracks, hit);
+    const task = local
+      ? Promise.resolve(local)
+      : getAudio(hit, c.signal, undefined, true);
+    void task
+      .then(async (track) => {
+        // A cached job returns metadata only. Buffer one small file in this
+        // view so a click does not need another storage round trip.
+        if (
+          !track.progressive &&
+          track.format === "mp3" &&
+          track.size > 0 &&
+          track.size <= 12 * 1024 * 1024
+        ) {
+          const response = await fetch(media(track), { signal: c.signal });
+          if (!response.ok) throw Error("Preload unavailable");
+          const audio = await response.blob();
+          if (c.signal.aborted || audio.size !== track.size) return;
+          buffered.current = { id: track.streamId || track.id, audio };
+        }
+        if (!c.signal.aborted) setWarm({ id: hit.id, state: "Ready" });
+      })
+      .catch((error) => {
+        if (!c.signal.aborted)
+          setWarm(
+            /sign.in/i.test(error.message)
+              ? { id: hit.id, state: "Sign-in required" }
+              : undefined,
+          );
+      });
+  }
   async function run(
     label: string,
     work: (signal: AbortSignal) => Promise<void>,
   ) {
+    stopDwell();
     controller.current?.abort();
     const c = (controller.current = new AbortController());
     setError("");
@@ -65,15 +136,28 @@ export default function Discover({
     [failed, setFailed] = useState<Hit>();
   const [options, menu] = useState<Hit>();
   const retry = useRef<() => void>(() => {});
-  const saved = (hit: Hit) =>
-    data.tracks.find((x) => x.youtube === hit.id && x.format === "mp3");
+  const saved = (hit: Hit) => savedAudio(data.tracks, hit);
   function perform(
     hit: Hit,
     action: "play" | "save",
     playlist?: { index?: number; name: string },
+    retrying = false,
   ) {
     select(undefined);
-    retry.current = () => perform(hit, action, playlist);
+    retry.current = () => perform(hit, action, playlist, true);
+    if (
+      !retrying &&
+      warm?.id === hit.id &&
+      warm.state === "Sign-in required" &&
+      !saved(hit)
+    ) {
+      setError(
+        "YouTube requires sign-in for this recording. Open it on YouTube to sign in, or choose another result.",
+      );
+      setFailed(hit);
+      return;
+    }
+    if (retrying) setWarm(undefined);
     void run(hit.id, async (signal) => {
       try {
         const existing = saved(hit);
@@ -87,6 +171,21 @@ export default function Discover({
           ));
         signal.throwIfAborted();
         if (action === "play") {
+          if (warm?.id === hit.id && warm.state === "Loading") {
+            // Native playback will issue its own range request if clicked
+            // before a cached file finishes buffering.
+            warming.current?.abort();
+            setWarm(undefined);
+          }
+          const buffer = buffered.current;
+          if (
+            playingId !== hit.id &&
+            buffer &&
+            buffer.id === (track.streamId || track.id)
+          ) {
+            attachPreload(buffer.id, buffer.audio);
+            buffered.current = null;
+          }
           onPlay(
             track,
             hit,
@@ -120,11 +219,15 @@ export default function Discover({
           e.preventDefault();
           const query = String(new FormData(e.currentTarget).get("q")).trim();
           if (!query) return;
+          warming.current?.abort();
+          buffered.current = null;
+          setWarm(undefined);
           setHits(undefined);
           void run("search", async (signal) => {
             const results = await search(query, signal);
             if (signal.aborted) return;
             setHits(results);
+            prime(results[0]);
           });
         }}
       >
@@ -204,6 +307,14 @@ export default function Discover({
             disabled={!!busy}
             className="identity"
             aria-label={"Play " + hit.title}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") focusResult(hit);
+            }}
+            onPointerLeave={stopDwell}
+            onFocus={(e) => {
+              if (e.currentTarget.matches(":focus-visible")) focusResult(hit);
+            }}
+            onBlur={stopDwell}
             onClick={() => perform(hit, "play")}
           >
             <img
@@ -216,6 +327,9 @@ export default function Discover({
               <b>{hit.title}</b>
               <small>
                 {hit.artist} · {hit.length}
+                {warm?.id === hit.id && !saved(hit) && (
+                  <span role="status"> · {warm.state}</span>
+                )}
               </small>
             </span>
             <Play className="danger" fill="currentColor" />

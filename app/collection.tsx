@@ -172,6 +172,7 @@ export default function Collection({
               <Discover
                 data={data}
                 change={change}
+                playingId={song?.youtube}
                 getAudio={player.getAudio}
                 search={player.search}
                 onPlay={player.fromSearch}
