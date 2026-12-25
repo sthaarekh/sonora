@@ -53,6 +53,11 @@ options = {
     'socket_timeout': 25,
     'retries': 1,
 }
+if (root / "preview-enabled").exists() and args.format == "mp3":
+    import runpy
+    preview = runpy.run_path(str(root / 'scripts/sandbox-preview.py'))['Preview']()
+    options['progress_hooks'].append(preview.feed)
+
 with yt_dlp.YoutubeDL(options) as client:
     result = client.extract_info('https://www.youtube.com/watch?v=' + args.video_id, download=True)
     if not result or check(result):

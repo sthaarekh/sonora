@@ -2,7 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import type { Track } from "../lib/types";
 import type { Hit } from "../lib/search";
 import { api } from "./common";
-import { searchId, insertTrack, loadAudio } from "./audio-queue";
+import { previewUrl } from "./progressive";
+import {
+  completedAudio,
+  searchId,
+  insertTrack,
+  loadAudio,
+} from "./audio-queue";
 
 export function useQueue(tracks: Track[]) {
   const [ids, store] = useState<string[]>(() => {
@@ -88,17 +94,28 @@ export function useQueue(tracks: Track[]) {
     id: string,
     hit = results[id],
     progress?: (percent: number) => void,
+    stream = true,
   ) {
     const track = find(id);
-    if (track && (!track.temporary || (track.validUntil || 0) > Date.now()))
-      return Promise.resolve(track);
+    const valid =
+      track && (!track.temporary || (track.validUntil || 0) > Date.now());
+    const replay =
+      valid &&
+      track.progressive &&
+      !previewUrl(track.streamId) &&
+      track.streamId;
+    if (valid && !replay) return Promise.resolve(track);
     if (!hit) return Promise.reject(Error("Song unavailable"));
     const local = saved(hit);
     if (local) return Promise.resolve({ ...local, id, streamId: local.id });
     const running = pending.current.get(id);
     if (running && !running.controller.signal.aborted) return running.task;
     const controller = new AbortController();
-    const task = loadAudio(hit, controller.signal, progress)
+    const task = (
+      replay
+        ? completedAudio(replay, controller.signal)
+        : loadAudio(hit, controller.signal, progress, stream)
+    )
       .then((track) => {
         if (!controller.signal.aborted)
           cache((old) => ({ ...old, [id]: track }));
@@ -113,11 +130,16 @@ export function useQueue(tracks: Track[]) {
   }
   // A search can join a queue preload. Cancelling the search must leave
   // the queue's own work running.
-  const getAudio: typeof loadAudio = async (hit, signal, progress) => {
+  const getAudio: typeof loadAudio = async (
+    hit,
+    signal,
+    progress,
+    stream = false,
+  ) => {
     signal.throwIfAborted();
     const id = searchId(hit);
     const previous = pending.current.get(id);
-    const task = resolve(id, hit, progress);
+    const task = resolve(id, hit, progress, stream);
     const owner = pending.current.get(id);
     return new Promise<Track>((accept, reject) => {
       const abort = () => {
@@ -126,12 +148,23 @@ export function useQueue(tracks: Track[]) {
       };
       signal.addEventListener("abort", abort, { once: true });
       task
+        .then(async (track) => {
+          if (
+            track.temporary &&
+            track.streamId &&
+            track.progressive &&
+            (!stream || !previewUrl(track.streamId))
+          )
+            return completedAudio(track.streamId, signal);
+          return track;
+        })
         .then(accept, reject)
         .finally(() => signal.removeEventListener("abort", abort));
     });
   };
   function preload(id?: string) {
-    if (id?.startsWith("yt:")) void resolve(id).catch(() => {});
+    if (id?.startsWith("yt:"))
+      void resolve(id, results[id], undefined, false).catch(() => {});
   }
   async function choose(id: string, ended = false, hit?: Hit) {
     const ticket = ++intent.current;

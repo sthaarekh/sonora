@@ -1,3 +1,4 @@
+import { previewUrl } from "./progressive";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { motion } from "motion/react";
 import {
@@ -62,7 +63,8 @@ export default function Player({
     () => (video ? film.current : audio.current),
     [video],
   );
-  const src = media(t, isFilm && !video ? "listen" : "out");
+  const src =
+    previewUrl(t.streamId) || media(t, isFilm && !video ? "listen" : "out");
   const resume = "position:" + t.id;
   const last = useRef("");
   const play = useCallback(() => {

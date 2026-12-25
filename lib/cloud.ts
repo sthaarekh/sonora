@@ -1,3 +1,4 @@
+import { audioPreview } from "./preview";
 import { processingError } from "./processing-error";
 import { mediaSandbox, command } from "./media-sandbox";
 import type { Sandbox } from "@vercel/sandbox";
@@ -29,19 +30,25 @@ export async function cleanup() {
   });
 }
 
-export async function enqueue(j: Job) {
+export async function enqueue(j: Job, stream = false) {
   const key = "job:" + j.id;
   if (!process.env.VERCEL || !["inspect", "convert"].includes(j.state))
     return put(key, j, 3600);
   await put(key, { ...j, state: "working", lease: Date.now() + 290000 }, 3600);
   const { promise, resolve } = Promise.withResolvers<Job>();
-  const task = run(j, key, resolve);
+  const preview = stream && j.temporary ? audioPreview() : undefined;
+  const task = run(j, key, resolve, preview);
   // Report success as soon as the result is durable, before sandbox shutdown.
   // On failure the normal status endpoint provides the stored error.
   waitUntil(task.finally(() => resolve(j)));
-  return { finished: promise };
+  return { finished: promise, preview: preview?.body };
 }
-async function run(j: Job, key: string, ready: (result: Job) => void) {
+async function run(
+  j: Job,
+  key: string,
+  ready: (result: Job) => void,
+  preview?: ReturnType<typeof audioPreview>,
+) {
   const dir = await mkdtemp(tmpdir() + "/job-");
   let vm: Sandbox | undefined;
   const ctrl = new AbortController();
@@ -56,11 +63,13 @@ async function run(j: Job, key: string, ready: (result: Job) => void) {
       "lib/media.ts",
       "lib/youtube.ts",
       "scripts/download_video.py",
+      "scripts/sandbox-preview.py",
       "scripts/sandbox-run.mjs",
       "scripts/sandbox-store.ts",
     ];
     await vm.writeFiles(
       [
+        ...(preview ? [{ path: "preview-enabled", content: "1" }] : []),
         { path: "job.json", content: JSON.stringify(j) },
         ...(await Promise.all(
           files.map(async (file) => ({
@@ -86,11 +95,15 @@ async function run(j: Job, key: string, ready: (result: Job) => void) {
         await vm.writeFiles([{ path, localPath }], { signal: ctrl.signal });
       }
     }
-    await command(
+    const processing = command(
       vm,
       'export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"; node --import tsx run.mjs',
       ctrl.signal,
     );
+    const relay = preview
+      ?.relay(vm, processing, ctrl.signal)
+      .catch((error) => preview.end(error));
+    await processing;
     const raw = await vm.readFileToBuffer({ path: "result.json" });
     if (!raw) throw Error("No output");
     const result = JSON.parse(raw.toString()) as Job;
@@ -114,6 +127,7 @@ async function run(j: Job, key: string, ready: (result: Job) => void) {
       await put(key, result, 3600);
       ready(result);
     }
+    await relay;
   } catch (e) {
     console.error("Media processing failed", String(e).slice(-650));
     if ((await get<Job>(key))?.state === "working")
@@ -127,6 +141,7 @@ async function run(j: Job, key: string, ready: (result: Job) => void) {
         3600,
       );
   } finally {
+    preview?.end();
     clearInterval(timer);
     await vm?.stop().catch(() => {});
     await rm(dir, { recursive: true, force: true });

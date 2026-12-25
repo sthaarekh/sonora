@@ -19,10 +19,12 @@ export async function api<T>(
   return value;
 }
 export const media = (t: Track, part = "out") =>
-  (t.temporary ? "/api/listening/" : "/api/media/") +
-  (t.streamId || t.id) +
-  "/" +
-  part;
+  t.progressive && part === "jpg"
+    ? "https://i.ytimg.com/vi/" + t.youtube + "/mqdefault.jpg"
+    : (t.temporary ? "/api/listening/" : "/api/media/") +
+      (t.streamId || t.id) +
+      "/" +
+      part;
 export function Art({ t }: { t: Track }) {
   return t.cover ? (
     <img className="art" alt="" src={media(t, "jpg")} />

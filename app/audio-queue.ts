@@ -1,3 +1,4 @@
+import { progressiveTrack } from "./progressive";
 import type { Hit } from "../lib/search";
 import type { Job, Track } from "../lib/types";
 import { api } from "./common";
@@ -20,10 +21,19 @@ export async function loadAudio(
   hit: Hit,
   signal: AbortSignal,
   progress?: (percent: number) => void,
+  stream = false,
 ): Promise<Track> {
   const response = await fetch("/api/listen-youtube/" + hit.id, {
     method: "POST",
-    headers: { Prefer: "wait=20" },
+    headers: {
+      Prefer: "wait=20",
+      Accept:
+        stream &&
+        typeof MediaSource !== "undefined" &&
+        MediaSource.isTypeSupported("audio/mpeg")
+          ? "audio/mpeg"
+          : "application/json",
+    },
     body: "{}",
     signal,
   });
@@ -35,6 +45,16 @@ export async function loadAudio(
   try {
     let job: Job & { availableUntil?: number };
     try {
+      if (
+        response.ok &&
+        id &&
+        response.body &&
+        response.headers.get("content-type")?.startsWith("audio/mpeg")
+      ) {
+        const track = await progressiveTrack(hit, id, response.body);
+        if (track) return track;
+        return await completedAudio(id, signal);
+      }
       job = await response.json();
     } catch (error) {
       if (!id || signal.aborted) throw error;
@@ -43,19 +63,34 @@ export async function loadAudio(
     }
     if (!response.ok) throw Error(job.error || "Audio unavailable.");
     id = job.id;
-    while (["inspect", "working", "convert"].includes(job.state)) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      job = await api<Job>("status/" + job.id, undefined, signal);
-      if (job.progress > 0) progress?.(job.progress);
-    }
-    if (job.state !== "done") throw Error(job.error || "Audio unavailable.");
-    return {
-      ...job,
-      id: searchId(hit),
-      streamId: job.id,
-      validUntil: (job.availableUntil || Date.now() + 3600000) - 60000,
-    };
+    return await completedAudio(
+      job.id,
+      signal,
+      { ...job, youtube: hit.id },
+      progress,
+    );
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+export async function completedAudio(
+  id: string,
+  signal: AbortSignal,
+  initial?: Job & { availableUntil?: number },
+  progress?: (percent: number) => void,
+): Promise<Track> {
+  let job = initial ?? (await api<Job>("status/" + id, undefined, signal));
+  while (["inspect", "working", "convert"].includes(job.state)) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    job = await api<Job>("status/" + id, undefined, signal);
+    if (job.progress > 0) progress?.(job.progress);
+  }
+  if (job.state !== "done") throw Error(job.error || "Audio unavailable.");
+  return {
+    ...job,
+    id: "yt:" + (job.youtube || initial?.youtube),
+    streamId: job.id,
+    validUntil: (initial?.availableUntil || Date.now() + 3600000) - 60000,
+  };
 }

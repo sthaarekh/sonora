@@ -79,8 +79,11 @@ export default function Discover({
         const existing = saved(hit);
         const track =
           existing ??
-          (await getAudio(hit, signal, (percent) =>
-            setMessage("Loading audio · " + percent + "%"),
+          (await getAudio(
+            hit,
+            signal,
+            (percent) => setMessage("Loading audio · " + percent + "%"),
+            action === "play",
           ));
         signal.throwIfAborted();
         if (action === "play") {

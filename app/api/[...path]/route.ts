@@ -228,7 +228,19 @@ async function handler(
             key + "src",
             Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
           );
-        const task = await enqueue(job);
+        const task = await enqueue(
+          job,
+          r.headers.get("accept") === "audio/mpeg",
+        );
+        if (task?.preview) {
+          return new Response(task.preview, {
+            headers: {
+              "Content-Type": "audio/mpeg",
+              "Cache-Control": "private,no-store,no-transform",
+              "X-Sonora-Job": job.id,
+            },
+          });
+        }
         if (task && job.temporary && r.headers.get("prefer") === "wait=20") {
           // Flush the ID for cancellation. Older clients and local workers
           // still get the immediate JSON response and poll for completion.

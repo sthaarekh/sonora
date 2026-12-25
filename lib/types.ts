@@ -20,6 +20,7 @@ export type Track = Tags & {
   added: number;
   listen?: boolean;
   temporary?: boolean;
+  progressive?: boolean;
   streamId?: string;
   validUntil?: number;
   youtube?: string;
