@@ -34,6 +34,15 @@ try {
   };
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
+  let searches = 0;
+  const requests = new Map();
+  let releaseAutomatic, started;
+  const automatic = new Promise((resolve) => {
+    releaseAutomatic = resolve;
+  });
+  const preloading = new Promise((resolve) => {
+    started = resolve;
+  });
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -43,7 +52,17 @@ try {
     const json = (value) => route.fulfill({ json: value });
     if (name === "library" || name === "played")
       return json({ tracks: [saved], lists: [], version: 1 });
-    if (name === "search-youtube") return json(hits);
+    if (name === "search-youtube") {
+      searches++;
+      return json(hits);
+    }
+    if (name === "listen-youtube") {
+      requests.set(id, (requests.get(id) || 0) + 1);
+      if (id === hits[1].id) {
+        started();
+        await automatic;
+      }
+    }
     if (name === "listen-youtube" && id === hits[0].id) await gate;
     if (name === "listen-youtube")
       return json({
@@ -107,6 +126,24 @@ try {
   release();
   await modal.waitFor({ state: "hidden" });
   await playing("First");
+  await preloading;
+  await click("Play Automatic");
+  await modal.waitFor();
+  await click("Cancel");
+  await modal.waitFor({ state: "hidden" });
+  await click("Play Automatic");
+  await modal.waitFor();
+  releaseAutomatic();
+  await playing("Automatic");
+  await click("Songs");
+  await click("YouTube");
+  await p.getByLabel("Search YouTube").fill(" TEST ");
+  await click("Search");
+  await click("Play First");
+  await playing("First");
+  assert.equal(searches, 1);
+  assert.equal(requests.get(hits[0].id), 1);
+  assert.equal(requests.get(hits[1].id), 1);
   await click("Song options: Last");
   await click("Add to Queue");
   await click("Song options: Next");

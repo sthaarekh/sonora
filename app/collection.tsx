@@ -172,7 +172,8 @@ export default function Collection({
               <Discover
                 data={data}
                 change={change}
-                current={song?.temporary ? song : undefined}
+                getAudio={player.getAudio}
+                search={player.search}
                 onPlay={player.fromSearch}
                 onQueue={player.queueSearch}
               />

@@ -12,21 +12,22 @@ import {
   ListStart,
   X,
 } from "lucide-react";
-import { loadAudio } from "./audio-queue";
-import { api } from "./common";
+import type { loadAudio } from "./audio-queue";
 import type { Hit } from "../lib/search";
-import type { Job, Track, Library } from "../lib/types";
+import type { Track, Library } from "../lib/types";
 
 export default function Discover({
   onPlay,
   onQueue,
   data,
   change,
-  current,
+  getAudio,
+  search,
 }: {
   data: Library;
   change: (path: string, body?: unknown) => Promise<void>;
-  current?: Track;
+  getAudio: typeof loadAudio;
+  search: (query: string, signal: AbortSignal) => Promise<Hit[]>;
   onPlay: (track: Track, hit: Hit, following: Hit[]) => void;
   onQueue: (hit: Hit, next: boolean) => string;
 }) {
@@ -34,6 +35,7 @@ export default function Discover({
     [busy, setBusy] = useState(""),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
+
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function run(
@@ -75,18 +77,11 @@ export default function Discover({
     void run(hit.id, async (signal) => {
       try {
         const existing = saved(hit);
-        let track = existing;
-        if (!track && current?.youtube === hit.id) {
-          const loaded = await api<Job>(
-            "status/" + (current.streamId || current.id),
-            undefined,
-            signal,
-          ).catch(() => null);
-          if (loaded?.state === "done") track = loaded;
-        }
-        track ??= await loadAudio(hit, signal, (percent) =>
-          setMessage("Loading audio · " + percent + "%"),
-        );
+        const track =
+          existing ??
+          (await getAudio(hit, signal, (percent) =>
+            setMessage("Loading audio · " + percent + "%"),
+          ));
         signal.throwIfAborted();
         if (action === "play") {
           onPlay(
@@ -124,12 +119,9 @@ export default function Discover({
           if (!query) return;
           setHits(undefined);
           void run("search", async (signal) => {
-            const results = await api<Hit[]>(
-              "search-youtube",
-              { query },
-              signal,
-            );
-            if (!signal.aborted) setHits(results);
+            const results = await search(query, signal);
+            if (signal.aborted) return;
+            setHits(results);
           });
         }}
       >

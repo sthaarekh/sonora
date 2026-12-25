@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { Track } from "../lib/types";
 import type { Hit } from "../lib/search";
+import { api } from "./common";
 import { searchId, insertTrack, loadAudio } from "./audio-queue";
 
 export function useQueue(tracks: Track[]) {
@@ -23,6 +24,19 @@ export function useQueue(tracks: Track[]) {
   const pending = useRef(
     new Map<string, { controller: AbortController; task: Promise<Track> }>(),
   );
+  const searches = useRef(new Map<string, { hits: Hit[]; expires: number }>());
+  async function search(query: string, signal: AbortSignal) {
+    const key = query.toLowerCase();
+    const cache = searches.current;
+    const cached = cache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.hits;
+    const hits = await api<Hit[]>("search-youtube", { query }, signal);
+    signal.throwIfAborted();
+    cache.delete(key);
+    if (cache.size >= 25) cache.delete(cache.keys().next().value!);
+    cache.set(key, { hits, expires: Date.now() + 300000 });
+    return hits;
+  }
   const intent = useRef(0);
   useEffect(() => {
     const tasks = pending.current;
@@ -70,7 +84,11 @@ export function useQueue(tracks: Track[]) {
     if (!id.startsWith("yt:")) localStorage.setItem("current", id);
     else localStorage.removeItem("current");
   }
-  function resolve(id: string, hit = results[id]) {
+  function resolve(
+    id: string,
+    hit = results[id],
+    progress?: (percent: number) => void,
+  ) {
     const track = find(id);
     if (track && (!track.temporary || (track.validUntil || 0) > Date.now()))
       return Promise.resolve(track);
@@ -78,9 +96,9 @@ export function useQueue(tracks: Track[]) {
     const local = saved(hit);
     if (local) return Promise.resolve({ ...local, id, streamId: local.id });
     const running = pending.current.get(id);
-    if (running) return running.task;
+    if (running && !running.controller.signal.aborted) return running.task;
     const controller = new AbortController();
-    const task = loadAudio(hit, controller.signal)
+    const task = loadAudio(hit, controller.signal, progress)
       .then((track) => {
         if (!controller.signal.aborted)
           cache((old) => ({ ...old, [id]: track }));
@@ -93,6 +111,25 @@ export function useQueue(tracks: Track[]) {
     pending.current.set(id, { task, controller });
     return task;
   }
+  // A search can join a queue preload. Cancelling the search must leave
+  // the queue's own work running.
+  const getAudio: typeof loadAudio = async (hit, signal, progress) => {
+    signal.throwIfAborted();
+    const id = searchId(hit);
+    const previous = pending.current.get(id);
+    const task = resolve(id, hit, progress);
+    const owner = pending.current.get(id);
+    return new Promise<Track>((accept, reject) => {
+      const abort = () => {
+        if (owner && previous !== owner) owner.controller.abort();
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      task
+        .then(accept, reject)
+        .finally(() => signal.removeEventListener("abort", abort));
+    });
+  };
   function preload(id?: string) {
     if (id?.startsWith("yt:")) void resolve(id).catch(() => {});
   }
@@ -187,6 +224,8 @@ export function useQueue(tracks: Track[]) {
     title: (id: string) =>
       find(id)?.title || results[id]?.title || "Unavailable",
     fromSearch,
+    getAudio,
+    search,
     queueSearch: (hit: Hit, next: boolean) => enqueue(key(hit), next, hit),
   };
 }

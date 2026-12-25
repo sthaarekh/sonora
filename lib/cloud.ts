@@ -1,5 +1,6 @@
 import { processingError } from "./processing-error";
-import { Sandbox } from "@vercel/sandbox";
+import { mediaSandbox, command } from "./media-sandbox";
+import type { Sandbox } from "@vercel/sandbox";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createWriteStream } from "node:fs";
@@ -45,16 +46,7 @@ async function run(j: Job, key: string) {
     } catch {}
   }, 4000);
   try {
-    vm = await Sandbox.create({
-      persistent: false,
-      timeout: 260000,
-      signal: ctrl.signal,
-    });
-    const check = async (cmd: string, args: string[]) => {
-      const result = await vm!.runCommand({ cmd, args, signal: ctrl.signal });
-      if (result.exitCode !== 0)
-        throw Error((await result.stderr()).slice(-650));
-    };
+    vm = await mediaSandbox(ctrl.signal, !!j.youtube);
     const files = [
       "lib/media.ts",
       "lib/youtube.ts",
@@ -63,19 +55,22 @@ async function run(j: Job, key: string) {
       "scripts/sandbox-store.ts",
     ];
     await vm.writeFiles(
-      await Promise.all(
-        files.map(async (file) => ({
-          path:
-            file === "scripts/sandbox-store.ts"
-              ? "lib/store.ts"
-              : file === "scripts/sandbox-run.mjs"
-                ? "run.mjs"
-                : file,
-          content: await readFile(process.cwd() + "/" + file),
-        })),
-      ),
+      [
+        { path: "job.json", content: JSON.stringify(j) },
+        ...(await Promise.all(
+          files.map(async (file) => ({
+            path:
+              file === "scripts/sandbox-store.ts"
+                ? "lib/store.ts"
+                : file === "scripts/sandbox-run.mjs"
+                  ? "run.mjs"
+                  : file,
+            content: await readFile(process.cwd() + "/" + file),
+          })),
+        )),
+      ],
+      { signal: ctrl.signal },
     );
-    await vm.writeFiles([{ path: "job.json", content: JSON.stringify(j) }]);
     if (!j.youtube) {
       for (const suffix of j.cover ? ["src", "jpg"] : ["src"]) {
         const path = j.id + suffix,
@@ -86,17 +81,11 @@ async function run(j: Job, key: string) {
         await vm.writeFiles([{ path, localPath }], { signal: ctrl.signal });
       }
     }
-    await check("bash", [
-      "-ec",
-      `npm install --no-audit --no-fund --ignore-scripts sharp@0.35.6 tsx@4.23.16 @ffprobe-installer/linux-x64@5.2.0 @ffmpeg-installer/linux-x64@4.1.0
-   chmod +x node_modules/@ffprobe-installer/linux-x64/ffprobe node_modules/@ffmpeg-installer/linux-x64/ffmpeg
-   export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
-   if [ -n "${j.youtube ? "yes" : ""}" ]; then
-     uv venv .data/youtube-env
-     uv pip install --python .data/youtube-env/bin/python 'yt-dlp[default]==2026.12.12'
-   fi
-   node --import tsx run.mjs`,
-    ]);
+    await command(
+      vm,
+      'export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"; node --import tsx run.mjs',
+      ctrl.signal,
+    );
     const raw = await vm.readFileToBuffer({ path: "result.json" });
     if (!raw) throw Error("No output");
     const result = JSON.parse(raw.toString()) as Job;
