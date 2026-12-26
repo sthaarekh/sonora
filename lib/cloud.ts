@@ -14,7 +14,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { waitUntil } from "@vercel/functions";
 import { db, put, read, write, get, remove, drop } from "./store";
-import type { Job } from "./types";
+import type { Job, Track } from "./types";
 
 const launch =
   'export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"; node --import tsx run.mjs';
@@ -71,14 +71,14 @@ export async function cleanup() {
   });
 }
 
-export async function enqueue(j: Job, stream = false) {
+export async function enqueue(j: Job, stream = false, sourceVideo?: Track) {
   const key = "job:" + j.id;
   if (!process.env.VERCEL || !["inspect", "convert"].includes(j.state))
     return put(key, j, 3600);
   await put(key, { ...j, state: "working", lease: Date.now() + 290000 }, 3600);
   const { promise, resolve } = Promise.withResolvers<Job>();
   const preview = stream && j.temporary ? audioPreview() : undefined;
-  const task = run(j, key, resolve, preview);
+  const task = run(j, key, resolve, preview, sourceVideo);
   // Report success as soon as the result is durable, before sandbox shutdown.
   // On failure the normal status endpoint provides the stored error.
   waitUntil(task.finally(() => resolve(j)));
@@ -89,6 +89,7 @@ async function run(
   key: string,
   ready: (result: Job) => void,
   preview?: ReturnType<typeof audioPreview>,
+  sourceVideo?: Track,
 ) {
   const dir = await mkdtemp(tmpdir() + "/job-");
   let vm: Sandbox | undefined;
@@ -102,20 +103,24 @@ async function run(
     const warm = j.temporary
       ? await claimPlayer(ctrl.signal).catch(() => undefined)
       : undefined;
-    vm = warm?.vm ?? (await mediaSandbox(ctrl.signal, !!j.youtube));
+    vm =
+      warm?.vm ??
+      (await mediaSandbox(ctrl.signal, !!j.youtube && !sourceVideo));
     const jobFiles = [
       ...(preview ? [{ path: "preview-enabled", content: "1" }] : []),
+      ...(sourceVideo ? [{ path: "local-video", content: "1" }] : []),
       { path: "job.json", content: JSON.stringify(j) },
     ];
     await vm.writeFiles(
       warm ? jobFiles : [...(await workerFiles()), ...jobFiles],
       { signal: ctrl.signal },
     );
-    if (!j.youtube) {
+    if (!j.youtube || sourceVideo) {
       for (const suffix of j.cover ? ["src", "jpg"] : ["src"]) {
         const path = j.id + suffix,
           localPath = dir + "/" + suffix;
-        await pipeline(await read(path), createWriteStream(localPath), {
+        const input = sourceVideo ? sourceVideo.id + "out" : path;
+        await pipeline(await read(input), createWriteStream(localPath), {
           signal: ctrl.signal,
         });
         await vm.writeFiles([{ path, localPath }], { signal: ctrl.signal });

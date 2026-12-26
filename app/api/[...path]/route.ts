@@ -5,7 +5,7 @@ export const maxDuration = 300;
 import { NextRequest, NextResponse } from "next/server";
 import { Readable } from "node:stream";
 import { get, put, write, db } from "../../../lib/store";
-import { formats, heights, Job } from "../../../lib/types";
+import { formats, heights, Job, Track } from "../../../lib/types";
 import {
   fail,
   limit,
@@ -239,6 +239,8 @@ async function handler(
           cover: false,
           added: 0,
         };
+        let sourceVideo: Track | undefined;
+        let guest: string | undefined;
         if (action === "uploaded") {
           const ticket = await db.entry.deleteMany({
             where: { key: "ticket:" + key, expires: { gt: new Date() } },
@@ -257,6 +259,37 @@ async function handler(
             ? "mp3"
             : z.enum(["mp3", "mp4"]).parse((await r.json()).format);
           job.title = "YouTube " + id;
+          if (!job.temporary) {
+            const unlocked = await owner(r);
+            const cookie = r.cookies.get("sonora-exports")?.value;
+            if (!unlocked)
+              guest =
+                cookie && /^[a-f0-9]{48}$/.test(cookie) ? cookie : token();
+            // Keep export IDs private to this browser or the unlocked library.
+            const prefix = "recent:" + (guest || "owner") + ":" + id + ":";
+            async function recent(format: string) {
+              const ref = await get<{ id: string }>(prefix + format);
+              if (!ref) return;
+              const file = await get<Job>("job:" + ref.id);
+              if (
+                file?.state === "done" &&
+                !file.temporary &&
+                file.youtube === id &&
+                file.format === format
+              )
+                return file;
+            }
+            const file = await recent(job.format);
+            if (file) return json({ ...file, download: exportLink(file.id) });
+            if (process.env.VERCEL && job.format === "mp3") {
+              sourceVideo = await recent("mp4");
+              if (!sourceVideo && unlocked)
+                sourceVideo = (await library()).tracks.find(
+                  (t) => t.youtube === id && t.format === "mp4" && t.audio,
+                );
+            }
+            await put(prefix + job.format, { id: key }, 3000);
+          }
         } else
           await write(
             key + "src",
@@ -265,6 +298,7 @@ async function handler(
         const task = await enqueue(
           job,
           r.headers.get("accept") === "audio/mpeg",
+          sourceVideo,
         );
         if (task?.preview) {
           return new Response(task.preview, {
@@ -307,7 +341,16 @@ async function handler(
             },
           });
         }
-        return json(job);
+        const response = json(job);
+        if (guest)
+          response.cookies.set("sonora-exports", guest, {
+            httpOnly: true,
+            secure: r.nextUrl.protocol === "https:",
+            sameSite: "strict",
+            path: "/api/youtube-download",
+            maxAge: 3600,
+          });
+        return response;
       }
     }
     if (id && !/^[a-f0-9]{48}$/.test(id)) fail("Invalid identifier");

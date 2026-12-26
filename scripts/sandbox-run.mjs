@@ -1,4 +1,5 @@
 import { readFile, writeFile, rm, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { audioProcess, fetchVideo } from "./lib/youtube.ts";
 import { processMedia } from "./lib/media.ts";
@@ -26,7 +27,7 @@ async function nextJob() {
 }
 const j = await nextJob();
 if (j.youtube) {
-  await fetchVideo(j, dir, signal, standby);
+  if (!existsSync("local-video")) await fetchVideo(j, dir, signal, standby);
   await processMedia(j, dir, signal, () => {});
   if (!j.audio || (j.format === "mp4" && !j.height))
     throw Error("Missing streams");

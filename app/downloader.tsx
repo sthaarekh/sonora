@@ -271,7 +271,7 @@ export default function Downloader({
                         setCompleted("");
                       }}
                     />
-                    Use Mac helper
+                    Use Mac helper (optional)
                   </label>
                 )}
                 {!locked && mac && (
@@ -545,7 +545,7 @@ export default function Downloader({
         {error && (
           <div role="alert">
             {yt && !mac && /YouTube requires sign-in/i.test(error)
-              ? "YouTube blocked this download on the server. Unlock your library to use the Mac helper for public videos."
+              ? "YouTube blocked this download on the server. Try again later or choose another public video."
               : error}{" "}
             <button onClick={() => retry.current()}>Retry</button>
           </div>
