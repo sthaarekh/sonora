@@ -34,6 +34,7 @@ try {
   };
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
+  let warmups = 0;
   let searches = 0;
   const requests = new Map();
   let releaseAutomatic, started;
@@ -52,6 +53,11 @@ try {
     const json = (value) => route.fulfill({ json: value });
     if (name === "library" || name === "played")
       return json({ tracks: [saved], lists: [], version: 1 });
+    if (name === "warm-player") {
+      assert.deepEqual(route.request().postDataJSON(), {});
+      warmups++;
+      return json({ ready: true });
+    }
     if (name === "search-youtube") {
       searches++;
       return json(hits);
@@ -116,12 +122,27 @@ try {
     await playing(name);
   };
   await click("YouTube");
-  await p.getByLabel("Search YouTube").fill("test");
+  await p.getByLabel("Search YouTube").pressSequentially("test", { delay: 50 });
+  assert.equal(warmups, 1);
+  assert.equal(searches, 0);
+  assert.equal(requests.size, 0);
   await click("Search");
   await click("Play First");
   const modal = p.getByRole("dialog", { name: "Loading audio" });
   await modal.waitFor();
-  assert(await modal.getByText("First").isVisible());
+  assert.match(await modal.getByRole("status").innerText(), /First/);
+  assert(await modal.locator("svg").isVisible());
+  assert(
+    await modal.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return (
+        box.width === window.innerWidth &&
+        box.height === window.innerHeight &&
+        getComputedStyle(el, "::backdrop").backgroundColor ===
+          "rgba(0, 0, 0, 0.1)"
+      );
+    }),
+  );
   await p.screenshot({ path: ".data/loading-test.png" });
   release();
   await modal.waitFor({ state: "hidden" });

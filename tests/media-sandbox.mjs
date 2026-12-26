@@ -34,11 +34,52 @@ Sandbox.create = async ({ source }) => {
     async stop() {},
   };
 };
-const { mediaSandbox } = require("../lib/media-sandbox.ts");
+const {
+  mediaSandbox,
+  warmPlayer,
+  claimPlayer,
+} = require("../lib/media-sandbox.ts");
 const start = () => mediaSandbox(new AbortController().signal, true);
 assert.equal((await start()).restored, "1");
 assert.equal((await start()).restored, "1");
 assert.equal(installs, 1);
+const entry = globalThis.db.entry;
+entry.createMany = async ({ data: [record] }) => {
+  if (rows.has(record.key)) return { count: 0 };
+  rows.set(record.key, record);
+  return { count: 1 };
+};
+entry.update = async ({ where, data }) => rows.set(where.key, data);
+globalThis.db.$queryRaw = async (_, key) => {
+  const row = rows.get(key);
+  if (!row?.value.name) return [];
+  rows.delete(key);
+  return [row];
+};
+Sandbox.get = async ({ name }) => {
+  assert.equal(name, "fresh");
+  return {
+    status: "running",
+    async extendTimeout() {},
+    async getCommand(id) {
+      assert.equal(id, "worker");
+      return { exitCode: null, wait: async () => ({ exitCode: 0 }) };
+    },
+  };
+};
+let prepared = 0;
+const prepare = async (vm) => {
+  vm.name = "fresh";
+  prepared++;
+  return "worker";
+};
+await Promise.all([warmPlayer(prepare), warmPlayer(prepare)]);
+assert.equal(prepared, 1);
+const claim = () => claimPlayer(new AbortController().signal);
+const players = (await Promise.all([claim(), claim()])).filter(Boolean);
+assert.equal(players.length, 1);
+await players[0].wait(new AbortController().signal);
+console.log("Verified single-use warm worker and concurrent claims.");
 expired = true;
 assert.equal((await start()).restored, "2");
 assert.equal(installs, 2);

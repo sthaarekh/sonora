@@ -1,6 +1,6 @@
 import { searchYoutube } from "../../../lib/search";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
-import { enqueue, cleanup } from "../../../lib/cloud";
+import { preparePlayer, enqueue, cleanup } from "../../../lib/cloud";
 export const maxDuration = 300;
 import { NextRequest, NextResponse } from "next/server";
 import { Readable } from "node:stream";
@@ -56,6 +56,14 @@ async function handler(
         fail("File too large or missing length.", 413);
       if (["login", "logout"].includes(action))
         return await login(r, action === "logout");
+      if (action === "warm-player") {
+        if (!(await owner(r))) fail("Unlock your library.", 401);
+        if (process.env.VERCEL) {
+          await limit("warm-player", 4);
+          return json({ ready: !!(await preparePlayer().catch(() => false)) });
+        }
+        return json({});
+      }
       if (action === "search-youtube" || action === "listen-youtube") {
         if (!(await owner(r))) fail("Unlock your library.", 401);
         if (action === "listen-youtube") {

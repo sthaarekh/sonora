@@ -88,3 +88,77 @@ export async function mediaSandbox(signal: AbortSignal, youtube: boolean) {
     await db.entry.deleteMany({ where: { key: lock } }).catch(() => {});
   }
 }
+
+// One unused sandbox per deployment, with no user input or media in it.
+// Claiming deletes its row atomically, so two songs cannot share a filesystem.
+const standby = key + ":standby:" + (process.env.VERCEL_URL || "local");
+
+export async function warmPlayer(prepare: (vm: Sandbox) => Promise<string>) {
+  const snapshot = await get<{ id: string }>(key);
+  if (!snapshot?.id) return;
+  await db.entry.deleteMany({
+    where: { key: standby, expires: { lte: new Date() } },
+  });
+  const reservation = await db.entry.createMany({
+    data: [
+      {
+        key: standby,
+        value: {},
+        expires: new Date(Date.now() + 30000),
+      },
+    ],
+    skipDuplicates: true,
+  });
+  if (!reservation.count) return;
+  let vm: Sandbox | undefined;
+  try {
+    vm = await Sandbox.create({
+      persistent: false,
+      timeout: 30000,
+      source: { type: "snapshot", snapshotId: snapshot.id },
+      signal: AbortSignal.timeout(10000),
+    });
+    const commandId = await prepare(vm);
+    await db.entry.update({
+      where: { key: standby },
+      data: {
+        value: { name: vm.name, commandId },
+        expires: new Date(Date.now() + 20000),
+      },
+    });
+    return true;
+  } catch {
+    await vm?.stop().catch(() => {});
+    await db.entry.deleteMany({ where: { key: standby } });
+  }
+}
+
+export async function claimPlayer(signal: AbortSignal) {
+  const [row] = await db.$queryRaw<
+    { value: { name: string; commandId: string } }[]
+  >`
+    DELETE FROM "Entry" WHERE key = ${standby}
+      AND expires > NOW() AND value->>'name' IS NOT NULL
+    RETURNING value`;
+  const warm = row?.value;
+  if (!warm?.name || !warm.commandId) return;
+  const vm = await Sandbox.get({ name: warm.name, signal });
+  if (vm.status !== "running") return;
+  try {
+    const [worker] = await Promise.all([
+      vm.getCommand(warm.commandId, { signal }),
+      vm.extendTimeout(240000, { signal }),
+    ]);
+    if (worker.exitCode !== null) throw Error("Player expired");
+    return {
+      vm,
+      async wait(signal: AbortSignal) {
+        const result = await worker.wait({ signal });
+        if (result.exitCode !== 0)
+          throw Error((await result.stderr()).slice(-650));
+      },
+    };
+  } catch {
+    await vm.stop().catch(() => {});
+  }
+}

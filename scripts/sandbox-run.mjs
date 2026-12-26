@@ -1,12 +1,32 @@
 import { readFile, writeFile, rm, mkdir } from "node:fs/promises";
-import { fetchVideo } from "./lib/youtube.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { audioProcess, fetchVideo } from "./lib/youtube.ts";
 import { processMedia } from "./lib/media.ts";
-const j = JSON.parse(await readFile("job.json", "utf8"));
 const dir = process.cwd() + "/scratch";
 await mkdir(dir, { recursive: true });
-const signal = AbortSignal.timeout(220000);
+const waiting = process.argv.includes("--standby");
+const signal = AbortSignal.timeout(waiting ? 245000 : 220000);
+const standby = waiting ? audioProcess(dir, signal) : undefined;
+standby?.catch(() => {});
+async function nextJob() {
+  const timeout = Date.now() + 25000;
+  for (;;) {
+    try {
+      return JSON.parse(await readFile("job.json", "utf8"));
+    } catch (error) {
+      if (
+        !waiting ||
+        Date.now() > timeout ||
+        (error.code !== "ENOENT" && !(error instanceof SyntaxError))
+      )
+        throw error;
+      await delay(30);
+    }
+  }
+}
+const j = await nextJob();
 if (j.youtube) {
-  await fetchVideo(j, dir, signal);
+  await fetchVideo(j, dir, signal, standby);
   await processMedia(j, dir, signal, () => {});
   if (!j.audio || (j.format === "mp4" && !j.height))
     throw Error("Missing streams");

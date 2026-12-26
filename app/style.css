@@ -708,33 +708,50 @@ dialog::backdrop {
     font-size: clamp(24px, 7vw, 34px);
   }
 }
-.loading-window.panel {
-  width: min(86vw, 320px);
-  margin: auto;
-  color: var(--ink);
-  padding: 28px 24px 20px;
-  text-align: center;
-  overflow-wrap: anywhere;
+.loading-window {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--red);
+  overscroll-behavior: contain;
+}
+.loading-window[open] {
+  display: grid;
+  place-items: center;
 }
 .loading-window::backdrop {
-  background: rgb(0 0 0 / 0.35);
-  backdrop-filter: blur(6px);
+  background: rgb(0 0 0 / 10%);
 }
 .loading-window .lucide {
-  width: 36px;
-  height: 36px;
-  color: var(--red);
-  margin: 0 auto 16px;
+  width: 42px;
+  height: 42px;
+  stroke-width: 2.3;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 20%));
 }
-.loading-window h2 {
-  font-size: 19px;
-}
-.loading-window p {
-  margin: 6px 0 18px;
-}
-.loading-window button {
+.loading-window button,
+.loading-window button:hover,
+.loading-window button:active {
   width: 100%;
-  background: var(--soft);
+  height: 100%;
+  border-radius: 0;
+  transform: none;
+  color: inherit;
+  background: transparent;
+}
+.loading-window button:focus-visible {
+  outline: none;
+}
+.loading-window button:focus-visible .lucide {
+  outline: 2px solid var(--ink);
+  outline-offset: 6px;
+  border-radius: 50%;
 }
 .queue-header {
   display: flex;

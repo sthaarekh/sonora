@@ -1,6 +1,11 @@
 import { audioPreview } from "./preview";
 import { processingError } from "./processing-error";
-import { mediaSandbox, command } from "./media-sandbox";
+import {
+  warmPlayer,
+  claimPlayer,
+  mediaSandbox,
+  command,
+} from "./media-sandbox";
 import type { Sandbox } from "@vercel/sandbox";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +15,42 @@ import { pipeline } from "node:stream/promises";
 import { waitUntil } from "@vercel/functions";
 import { db, put, read, write, get, remove, drop } from "./store";
 import type { Job } from "./types";
+
+const launch =
+  'export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"; node --import tsx run.mjs';
+async function workerFiles() {
+  const files = [
+    "lib/media.ts",
+    "lib/youtube.ts",
+    "scripts/download_video.py",
+    "scripts/sandbox-preview.py",
+    "scripts/sandbox-run.mjs",
+    "scripts/sandbox-store.ts",
+  ];
+  return Promise.all(
+    files.map(async (file) => ({
+      path:
+        file === "scripts/sandbox-store.ts"
+          ? "lib/store.ts"
+          : file === "scripts/sandbox-run.mjs"
+            ? "run.mjs"
+            : file,
+      content: await readFile(process.cwd() + "/" + file),
+    })),
+  );
+}
+
+export function preparePlayer() {
+  return warmPlayer(async (vm) => {
+    await vm.writeFiles(await workerFiles());
+    const worker = await vm.runCommand({
+      cmd: "bash",
+      args: ["-ec", launch + " --standby"],
+      detached: true,
+    });
+    return worker.cmdId;
+  });
+}
 
 export async function cleanup() {
   const expired = await db.entry.findMany({
@@ -58,31 +99,16 @@ async function run(
     } catch {}
   }, 4000);
   try {
-    vm = await mediaSandbox(ctrl.signal, !!j.youtube);
-    const files = [
-      "lib/media.ts",
-      "lib/youtube.ts",
-      "scripts/download_video.py",
-      "scripts/sandbox-preview.py",
-      "scripts/sandbox-run.mjs",
-      "scripts/sandbox-store.ts",
+    const warm = j.temporary
+      ? await claimPlayer(ctrl.signal).catch(() => undefined)
+      : undefined;
+    vm = warm?.vm ?? (await mediaSandbox(ctrl.signal, !!j.youtube));
+    const jobFiles = [
+      ...(preview ? [{ path: "preview-enabled", content: "1" }] : []),
+      { path: "job.json", content: JSON.stringify(j) },
     ];
     await vm.writeFiles(
-      [
-        ...(preview ? [{ path: "preview-enabled", content: "1" }] : []),
-        { path: "job.json", content: JSON.stringify(j) },
-        ...(await Promise.all(
-          files.map(async (file) => ({
-            path:
-              file === "scripts/sandbox-store.ts"
-                ? "lib/store.ts"
-                : file === "scripts/sandbox-run.mjs"
-                  ? "run.mjs"
-                  : file,
-            content: await readFile(process.cwd() + "/" + file),
-          })),
-        )),
-      ],
+      warm ? jobFiles : [...(await workerFiles()), ...jobFiles],
       { signal: ctrl.signal },
     );
     if (!j.youtube) {
@@ -95,11 +121,9 @@ async function run(
         await vm.writeFiles([{ path, localPath }], { signal: ctrl.signal });
       }
     }
-    const processing = command(
-      vm,
-      'export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"; node --import tsx run.mjs',
-      ctrl.signal,
-    );
+    const processing = warm
+      ? warm.wait(ctrl.signal)
+      : command(vm, launch, ctrl.signal);
     const relay = preview
       ?.relay(vm, processing, ctrl.signal)
       .catch((error) => preview.end(error));

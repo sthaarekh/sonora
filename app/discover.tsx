@@ -1,5 +1,5 @@
 import LoadingWindow from "./loading-window";
-import { media } from "./common";
+import { api, media } from "./common";
 import { attachPreload } from "./progressive";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -40,6 +40,18 @@ export default function Discover({
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
 
+  const lastWarmup = useRef(0);
+  function warmOnInput() {
+    const now = Date.now();
+    if (
+      now - lastWarmup.current < 20000 ||
+      (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection?.saveData
+    )
+      return;
+    lastWarmup.current = now;
+    void api("warm-player", {}).catch(() => {});
+  }
   const controller = useRef<AbortController | null>(null);
   const buffered = useRef<{ id: string; audio: Blob } | null>(null);
   const dwell = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -61,7 +73,7 @@ export default function Discover({
   function focusResult(hit: Hit) {
     stopDwell();
     if (busy || warm?.id === hit.id || playingId === hit.id) return;
-    dwell.current = setTimeout(() => prime(hit), 650);
+    dwell.current = setTimeout(() => prime(hit), 300);
   }
 
   // Only one speculative request at a time. The queue shares
@@ -234,6 +246,7 @@ export default function Discover({
         <Search />
         <input
           name="q"
+          onInput={warmOnInput}
           type="search"
           required
           maxLength={160}

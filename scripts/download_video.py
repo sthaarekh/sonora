@@ -12,6 +12,8 @@ parser.add_argument('video_id')
 parser.add_argument('--folder', type=Path, default=root / '.data' / 'downloads')
 parser.add_argument('--format', choices=['mp3', 'mp4'], default='mp4')
 args = parser.parse_args()
+if args.video_id == '-':
+    args.video_id = input().strip()
 if not re.fullmatch(r'[a-zA-Z0-9_-]{11}', args.video_id):
     parser.error('Expected a YouTube video ID')
 folder = args.folder

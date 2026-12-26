@@ -16,9 +16,12 @@ export default function LoadingWindow({
     dialog.showModal();
     return () => dialog.close();
   }, []);
+  const spinner = (
+    <LoaderCircle aria-hidden className="motion-safe:animate-spin" />
+  );
   return (
     <dialog
-      className="loading-window panel"
+      className="loading-window"
       ref={ref}
       aria-label={label}
       onCancel={(event) => {
@@ -26,10 +29,16 @@ export default function LoadingWindow({
         onCancel?.();
       }}
     >
-      <LoaderCircle aria-hidden className="motion-safe:animate-spin" />
-      <h2 role="status">{label}</h2>
-      <p>{title}</p>
-      {onCancel && <button onClick={onCancel}>Cancel</button>}
+      <span className="sr-only" role="status">
+        {label} · {title}
+      </span>
+      {onCancel ? (
+        <button aria-label="Cancel" onClick={onCancel}>
+          {spinner}
+        </button>
+      ) : (
+        spinner
+      )}
     </dialog>
   );
 }
