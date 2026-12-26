@@ -56,6 +56,32 @@ async function handler(
         fail("File too large or missing length.", 413);
       if (["login", "logout"].includes(action))
         return await login(r, action === "logout");
+      if (action === "mac-ticket") {
+        if (!(await owner(r))) fail("Unlock your library.", 401);
+        await limit("mac-ticket", 12);
+        const job = z
+          .object({
+            id: z.string().regex(/^[\w-]{11}$/),
+            format: z.enum(["mp3", "mp4"]),
+          })
+          .parse(await r.json());
+        const ticket = token();
+        await put("mac:" + ticket, job, 60);
+        return json({ ticket });
+      }
+      if (action === "mac-claim") {
+        const { ticket } = z
+          .object({ ticket: z.string().regex(/^[a-f0-9]{48}$/) })
+          .parse(await r.json());
+        const key = "mac:" + ticket;
+        const claim = await get<{ id: string; format: string }>(key);
+        if (!claim) fail("Invalid or expired ticket.", 403);
+        const used = await db.entry.deleteMany({
+          where: { key, expires: { gt: new Date() } },
+        });
+        if (!used.count) fail("Invalid or expired ticket.", 403);
+        return json(claim);
+      }
       if (action === "warm-player") {
         if (!(await owner(r))) fail("Unlock your library.", 401);
         if (process.env.VERCEL) {

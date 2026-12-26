@@ -10,8 +10,9 @@ import {
   Play,
   Music2,
 } from "lucide-react";
-import { api, Upload } from "./common";
-import { Job, formats, heights, clock } from "../lib/types";
+import { macDownload } from "./mac-download";
+import { api, media, Upload } from "./common";
+import { Job, type Track, formats, heights, clock } from "../lib/types";
 type Video = {
   id: string;
   url: string;
@@ -22,12 +23,16 @@ type Video = {
 export default function Downloader({
   save,
   locked,
+  tracks,
   unlock,
 }: {
   save: (id: string) => Promise<void>;
   locked: boolean;
+  tracks?: Track[];
   unlock: () => void;
 }) {
+  const [mac, setMac] = useState(false);
+  const [completed, setCompleted] = useState("");
   const [maxHeight, max] = useState(0);
   const [url, setUrl] = useState(""),
     [job, set] = useState<Job>(),
@@ -42,6 +47,7 @@ export default function Downloader({
     retry.current = () => void run(label, fn);
     const c = (abort.current = new AbortController());
     warn("");
+    setCompleted("");
     status(label);
     try {
       await fn(c.signal);
@@ -99,7 +105,20 @@ export default function Downloader({
               : u.searchParams.get("v") || u.pathname.split("/")[2];
           if (!/^[\w-]{11}$/.test(id || ""))
             throw Error("Choose a link to one YouTube video.");
-          video({ ...(await api<Video>("youtube/" + id, {}, s)), id });
+          const savedTrack = tracks?.find(
+            (t) => t.youtube === id && ["mp3", "mp4"].includes(t.format),
+          );
+          if (savedTrack) {
+            video({
+              id,
+              title: savedTrack.title,
+              author_name: savedTrack.artist,
+              url: "https://www.youtube.com/watch?v=" + id,
+              thumbnail_url: savedTrack.cover
+                ? media(savedTrack, "jpg")
+                : undefined,
+            });
+          } else video({ ...(await api<Video>("youtube/" + id, {}, s)), id });
           return;
         }
         name = u.pathname.split("/").pop();
@@ -240,34 +259,91 @@ export default function Downloader({
                 )}
                 <h2>{yt.title}</h2>
                 <p>{yt.author_name}</p>
-                <div className="row">
-                  {(["mp3", "mp4"] as const).map((format) => (
-                    <button
-                      key={format}
+                {!locked && (
+                  <label className="row my-3">
+                    <input
+                      type="checkbox"
                       disabled={!!busy}
-                      className="primary grow"
-                      onClick={() =>
-                        run(
-                          "Preparing " + format.toUpperCase() + "…",
-                          async (s) =>
-                            poll(
-                              await api<Job>(
-                                "youtube-download/" + yt.id,
-                                { format },
-                                s,
-                              ),
-                              s,
-                            ),
-                        )
-                      }
-                    >
-                      <Download />
-                      Download {format.toUpperCase()}
-                    </button>
-                  ))}
+                      checked={mac}
+                      onChange={(e) => {
+                        setMac(e.target.checked);
+                        warn("");
+                        setCompleted("");
+                      }}
+                    />
+                    Use Mac helper
+                  </label>
+                )}
+                {!locked && mac && (
+                  <small className="block mb-3">
+                    Runs yt-dlp on this Mac. Keep the helper running and allow
+                    local network access if prompted.
+                  </small>
+                )}
+                <div className="row">
+                  {(["mp3", "mp4"] as const).map((format) => {
+                    const file = tracks?.find(
+                      (t) => t.youtube === yt.id && t.format === format,
+                    );
+                    if (file)
+                      return (
+                        <a
+                          key={format}
+                          className="primary grow"
+                          download
+                          href={media(file) + "?download=1"}
+                          title="Download from your library"
+                        >
+                          <Download />
+                          Download {format.toUpperCase()}
+                        </a>
+                      );
+                    return (
+                      <button
+                        key={format}
+                        disabled={!!busy}
+                        className="primary grow"
+                        onClick={() =>
+                          !locked && mac
+                            ? run("Downloading on this Mac…", async (s) => {
+                                await macDownload(
+                                  yt.id,
+                                  format,
+                                  yt.title || yt.id,
+                                  s,
+                                );
+                                setCompleted(
+                                  format.toUpperCase() + " download started.",
+                                );
+                              })
+                            : run(
+                                "Preparing " + format.toUpperCase() + "…",
+                                async (s) =>
+                                  poll(
+                                    await api<Job>(
+                                      "youtube-download/" + yt.id,
+                                      { format },
+                                      s,
+                                    ),
+                                    s,
+                                  ),
+                              )
+                        }
+                      >
+                        <Download />
+                        Download {format.toUpperCase()}
+                      </button>
+                    );
+                  })}
                 </div>
+                {completed && <p role="status">{completed}</p>}
                 <small>
-                  Public videos up to 4 hours and 512 MB.
+                  {tracks?.some(
+                    (t) =>
+                      t.youtube === yt.id && ["mp3", "mp4"].includes(t.format),
+                  )
+                    ? "Matching formats download from your library."
+                    : "Public videos up to 4 hours and 512 MB."}
                 </small>
                 <a
                   className="studio mt-4"
@@ -468,7 +544,10 @@ export default function Downloader({
         )}
         {error && (
           <div role="alert">
-            {error} <button onClick={() => retry.current()}>Retry</button>
+            {yt && !mac && /YouTube requires sign-in/i.test(error)
+              ? "YouTube blocked this download on the server. Unlock your library to use the Mac helper for public videos."
+              : error}{" "}
+            <button onClick={() => retry.current()}>Retry</button>
           </div>
         )}
       </section>

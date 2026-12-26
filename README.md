@@ -71,3 +71,11 @@ bash -c 'read -rsp "Test password: " pw; printf "%s" "$pw" | node tests/integrat
 ```
 
 Automated checks cover conversion, tags and covers, signed download validation, sessions, ranges, playlists, duplicate detection, navigation during audio playback, mobile layout widths, keyboard focus and axe checks on public and login screens. Manually verify the deployed network, object storage, real device playback, installed PWA, assistive technologies and external YouTube responses before release.
+
+## Download with the Mac helper
+
+Run `npm run mac-helper` from the checkout after local setup. Keep that terminal open. In a browser on the same Mac, open [Sonora](https://sonora.sthaarekh.com.np), unlock Library, return to Downloader, paste a permitted public YouTube link and select **Use Mac helper** in the preview. Choose MP3 or MP4 and allow local network access if prompted. Press Control-C in the terminal to stop the helper.
+
+The helper listens on 127.0.0.1:48931 and accepts requests from the production origin only. Each job requires a single-use ticket issued by the unlocked library and valid for 60 seconds. The helper checks the ticket with Sonora, then runs local yt-dlp without browser cookies. The file goes directly to the browser and is not saved to the cloud library. A matching file already saved in the library uses the private library download instead. Public downloads without the helper still run in Vercel and may be refused by YouTube. Restricted videos are unsupported.
+
+For local development, use `npm run mac-helper -- --dev` with the app at http://127.0.0.1:3137 and APP_ORIGIN set to that exact origin. Use the same browser and Mac for the site and helper. The browser tests accept the library password on standard input when run with `node tests/youtube.mjs VIDEO_ID ORIGIN --mac` or `node tests/helper-auth.mjs ORIGIN`.

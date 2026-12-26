@@ -101,6 +101,7 @@ export default function Shell() {
       <div hidden={library}>
         <Downloader
           locked={!data}
+          tracks={data?.tracks}
           unlock={() => window.history.pushState(null, "", "/library")}
           save={(id) => change("save/" + id)}
         />

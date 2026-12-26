@@ -2,6 +2,7 @@
   "name": "sonora",
   "private": true,
   "scripts": {
+    "mac-helper": "node scripts/mac-helper.mjs",
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
